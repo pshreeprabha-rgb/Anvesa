@@ -1,2 +1,4 @@
-from src.scheduler.scheduler import ReliabilityAwareScheduler
+from src.scheduler.scheduler import (
+    ReliabilityAwareScheduler as ReliabilityAwareScheduler,
+)
 

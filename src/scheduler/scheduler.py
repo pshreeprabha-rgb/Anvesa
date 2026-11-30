@@ -1,10 +1,10 @@
 
 from src.common.schemas import (
-    Task,
-    ResourceReport,
-    ReliabilityEstimate,
     PlacementDecision,
     RankedCandidate,
+    ReliabilityEstimate,
+    ResourceReport,
+    Task,
 )
 
 
@@ -106,8 +106,21 @@ class ReliabilityAwareScheduler:
         if not candidates:
             raise ValueError("Scheduler received no resource reports.")
 
+
+        feasible_candidates = [
+            item for item in candidates if item["feasible"]
+        ]
+
         candidates.sort(key=lambda item: item["objective"])
-        selected = candidates[0]
+
+        if feasible_candidates:
+            selected = min(
+                feasible_candidates,
+                key=lambda item: item["objective"],
+            )
+        else:
+            selected = candidates[0]
+
 
         return PlacementDecision(
             task_id=task.task_id,

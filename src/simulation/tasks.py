@@ -1,5 +1,5 @@
 import random
-from typing import Dict, List
+
 from src.common.schemas import Task
 
 # Task profiles mapping requirements and risk weights
@@ -29,8 +29,8 @@ TASK_PROFILES = {
 def generate_task_stream(
     count: int,
     rng: random.Random,
-    proportions: Dict[str, float] = None
-) -> List[Task]:
+    proportions: dict[str, float] | None = None
+) -> list[Task]:
     """Generates a seeded stream of Task objects adhering to canonical schemas."""
     if proportions is None:
         proportions = {k: 0.2 for k in TASK_PROFILES}

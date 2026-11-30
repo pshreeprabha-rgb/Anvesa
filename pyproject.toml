@@ -31,10 +31,7 @@ line-length = 88
 target-version = "py310"
 
 [tool.ruff.lint]
-ignore = ["UP017"]
-
-[tool.ruff.lint]
-ignore = ["N999"]
+ignore = ["UP017", "N999"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

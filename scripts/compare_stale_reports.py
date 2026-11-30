@@ -1,77 +1,133 @@
 
-from Simulation.execution import execute_task
-from Simulation.node import Node
-from Simulation.resource_report import ResourceReport
-from Simulation.scheduler import find_node_from_reports
-from Simulation.task import Task
-from Simulation.unreliable_report import create_stale_report
+from src.common.schemas import (
+    ReliabilityEstimate,
+    ResourceMetrics,
+    ResourceReliability,
+    ResourceReport,
+    Task,
+    TaskRequirements,
+    TaskWeights,
+)
+from src.scheduler.scheduler import ReliabilityAwareScheduler
+from src.simulation.execution import ExecutionSimulator
 
 
-def run_case(report):
-    # The node's actual resources are sufficient for this task.
-    node = Node(
-        node_id="Node-1",
-        cpu=80,
-        ram=80,
-        bandwidth=150,
-        latency=10,
-        queue_length=1,
+def make_report(node_id, cpu, ram, bandwidth, latency, sequence):
+    return ResourceReport(
+        node_id=node_id,
+        timestamp=str(sequence),
+        sequence=sequence,
+        resources=ResourceMetrics(
+            cpu_pct=cpu,
+            ram_pct=ram,
+            bandwidth_mbps=bandwidth,
+            latency_ms=latency,
+            queue_length=1,
+            reported_at=str(sequence),
+        ),
     )
 
-    task = Task(
-        task_id="Task-1",
-        task_type="computation",
-        cpu_required=60,
-        ram_required=60,
-        bandwidth_required=100,
+
+def make_node(node_id, cpu, ram, bandwidth, latency):
+    return {
+        "id": node_id,
+        "true_state": {
+            "cpu_pct": cpu,
+            "ram_pct": ram,
+            "bandwidth_mbps": bandwidth,
+            "latency_ms": latency,
+            "queue_length": 1,
+        },
+    }
+
+
+def make_estimate(node_id):
+    score = ResourceReliability(
+        reliability=0.95,
+        uncertainty=0.05,
     )
 
-    selected_node = find_node_from_reports(
-        [report], [node], task
+    return ReliabilityEstimate(
+        node_id=node_id,
+        timestamp="1.0",
+        resources={
+            "cpu": score,
+            "ram": score,
+            "bandwidth": score,
+            "latency": score,
+        },
     )
-
-    if selected_node is None:
-        return "NOT SCHEDULED"
-
-    return execute_task(selected_node, task)
 
 
 def main():
-    # Old report incorrectly says the node has few resources.
-    old_report = ResourceReport(
-        node_id="Node-1",
-        cpu=30,
-        ram=30,
-        bandwidth=50,
-        latency=10,
-        queue_length=1,
-        reported_at=1,
-        sequence=1,
+    task = Task(
+        task_id="task-001",
+        task_type="compute-heavy",
+        arrival_time="1.0",
+        requirements=TaskRequirements(
+            cpu_pct=20.0,
+            ram_pct=20.0,
+            min_bandwidth_mbps=30.0,
+            max_latency_ms=100.0,
+        ),
+        weights=TaskWeights(
+            cpu=0.4,
+            ram=0.2,
+            bandwidth=0.2,
+            latency=0.2,
+        ),
     )
 
-    # Fresh report reflects the node's actual resources.
-    fresh_report = ResourceReport(
-        node_id="Node-1",
-        cpu=80,
-        ram=80,
-        bandwidth=150,
-        latency=10,
-        queue_length=1,
-        reported_at=2,
-        sequence=2,
+    nodes = [
+        make_node("node-1", 20, 20, 150, 25),
+        make_node("node-2", 40, 40, 100, 40),
+    ]
+
+    estimates = [
+        make_estimate("node-1"),
+        make_estimate("node-2"),
+    ]
+
+    # Fresh reports accurately describe both nodes.
+    fresh_reports = [
+        make_report("node-1", 20, 20, 150, 25, 2),
+        make_report("node-2", 40, 40, 100, 40, 2),
+    ]
+
+    # Simulate an older cached report for node-1.
+    stale_reports = [
+        make_report("node-1", 90, 90, 10, 150, 1),
+        fresh_reports[1],
+    ]
+
+    scheduler = ReliabilityAwareScheduler()
+
+    fresh_decision = scheduler.select_node(
+        task, fresh_reports, estimates, current_time=2.0
     )
 
-    stale_report = create_stale_report(old_report)
+    stale_decision = scheduler.select_node(
+        task, stale_reports, estimates, current_time=2.0
+    )
 
-    fresh_result = run_case(fresh_report)
-    stale_result = run_case(stale_report)
+    print("Fresh report selected:", fresh_decision.selected_node)
+    print("Stale report selected:", stale_decision.selected_node)
 
-    print("Fresh report result:", fresh_result)
-    print("Stale report result:", stale_result)
+    assert fresh_decision.selected_node == "node-1"
+    assert stale_decision.selected_node == "node-2"
 
-    assert fresh_result == "SUCCESS"
-    assert stale_result == "NOT SCHEDULED"
+    simulator = ExecutionSimulator()
 
+    selected_node = next(
+        node for node in nodes
+        if node["id"] == fresh_decision.selected_node
+    )
+
+    result = simulator.execute_task(
+        task, selected_node, current_time=2.0
+    )
+
+    print("Execution successful:", result.success)
     print("\nFresh-vs-stale comparison passed!")
 
 

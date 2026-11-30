@@ -1,8 +1,10 @@
 import json
 import random
 from pathlib import Path
-from src.simulation.tasks import generate_task_stream
+
 from src.simulation.reports import generate_reports
+from src.simulation.tasks import generate_task_stream
+
 
 def main():
     rng = random.Random(42)

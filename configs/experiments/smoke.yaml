@@ -6,7 +6,8 @@ seed: 42
 simulation:
   node_count: 10
   task_count: 50
-  unreliability_level: 0.10  # 10% unreliability injection
+  number_of_trials: 20
+  unreliability_level: 0.10
 
 scheduler:
   lambda_param: 2.0  # Risk trade-off parameter

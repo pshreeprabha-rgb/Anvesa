@@ -39,9 +39,12 @@ def compute_experiment_metrics(
     completion_rate = (completed_tasks / total_tasks) * 100.0
     failure_rate = (failed_tasks / total_tasks) * 100.0
 
+
     actual_latencies = [
-        res.get("actual", {}).get("latency_ms", 0.0) for res in execution_results
+        res.get("actual", {}).get("latency_ms", 0.0)
+        for res in execution_results
     ]
+
     actual_energies = [
         res.get("actual", {}).get("energy_j", 0.0) for res in execution_results
     ]
