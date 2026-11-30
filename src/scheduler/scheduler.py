@@ -133,12 +133,16 @@ def decide(
         expected_latency: float | None = None
         if predictor is not None and hasattr(predictor, "predict"):
             expected_latency = float(predictor.predict(report.node_id, report, task))
+            # Use predicted latency in performance-cost calculation
+            node_for_cost = dict(node)
+            node_for_cost["latency_ms"] = expected_latency
         else:
             expected_latency = float(resources.latency_ms)
+            node_for_cost = node
 
         # Performance cost calculation
         performance = calculate_cost(
-            node,
+            node_for_cost,
             performance_weights,
             normalize=normalize_cost,
             task_requirements=requirements,

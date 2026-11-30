@@ -8,9 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.scheduler.performance_model import (
-    calculate_performance_cost,
-)
+from src.scheduler.performance_model import calculate_performance_cost
 
 
 def calculate_cost(

@@ -51,6 +51,7 @@ def calculate_normalized_cost(
     norm_queue = min(max(node_queue / max(max_queue, 1.0), 0.0), 1.0)
 
     # 3. Bandwidth cost: higher bandwidth -> lower cost [0, 1]
+    # Clamp non-negative bandwidth to guarantee norm_bw remains strictly in [0.0, 1.0]
     ref_bw = ref_bandwidth
     if (
         task_requirements
@@ -58,8 +59,8 @@ def calculate_normalized_cost(
         and task_requirements.min_bandwidth_mbps > 0
     ):
         ref_bw = max(float(task_requirements.min_bandwidth_mbps) * 2.0, 50.0)
-    node_bw = float(node.get("bandwidth_mbps", 0.0))
-    norm_bw = max(0.0, 1.0 - min(node_bw / max(ref_bw, 1e-3), 1.0))
+    node_bw = max(float(node.get("bandwidth_mbps", 0.0)), 0.0)
+    norm_bw = min(max(1.0 - (node_bw / max(ref_bw, 1e-3)), 0.0), 1.0)
 
     # 4. CPU & RAM utilization: percentage [0, 100] -> [0, 1]
     norm_cpu = min(max(float(node.get("cpu_pct", 0.0)) / 100.0, 0.0), 1.0)
@@ -83,6 +84,7 @@ def calculate_normalized_cost(
         + w_ram * norm_ram
     ) / total_weight
 
+    weighted_cost = min(max(weighted_cost, 0.0), 1.0)
     return round(weighted_cost, 4)
 
 
