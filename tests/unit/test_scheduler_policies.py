@@ -140,3 +140,15 @@ def test_greedy_policy_ignores_risk():
     assert decision.lambda_param == 0.0
     # Node-A has better latency and CPU -> Node-A should win in greedy
     assert decision.selected_node == "Node-A"
+
+
+def test_schedule_with_policy_rejects_unsupported():
+    """Verify schedule_with_policy raises ValueError for invalid policy names."""
+    task, reports, estimates = get_shared_inputs()
+    with pytest.raises(ValueError, match="Unsupported policy"):
+        schedule_with_policy(
+            policy="invalid_unknown_policy",
+            task=task,
+            reports=reports,
+            estimates=estimates,
+        )

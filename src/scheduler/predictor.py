@@ -45,30 +45,48 @@ class NodeRegressionModel:
 
     def predict(self, x: np.ndarray) -> float:
         """Predict latency given feature vector x."""
+        if not isinstance(x, np.ndarray) or not np.all(np.isfinite(x)):
+            raise ValueError("Feature vector must contain only finite numbers")
+        if x.shape != (self.feature_dim,):
+            raise ValueError(f"Feature vector shape must be ({self.feature_dim},), got {x.shape}")
         pred = float(np.dot(self.theta, x))
         # Latency must be strictly positive
         return max(pred, 1.0)
 
     def update(self, x: np.ndarray, actual_latency: float) -> float:
-        """Update model parameters via RLS and return absolute prediction error."""
+        """Update model parameters via RLS and return absolute prediction error.
+
+        Validates that the complete feature vector and target latency are strictly
+        finite before mutating any model parameters (theta, P), ensuring invalid
+        inputs cannot corrupt the regression state.
+        """
+        if not isinstance(x, np.ndarray) or not np.all(np.isfinite(x)):
+            raise ValueError("Feature vector must contain only finite numbers")
+        if x.shape != (self.feature_dim,):
+            raise ValueError(f"Feature vector shape must be ({self.feature_dim},), got {x.shape}")
+        if not math.isfinite(actual_latency) or actual_latency <= 0:
+            raise ValueError(f"Actual latency must be finite and positive: {actual_latency}")
+
         pred = self.predict(x)
         error = actual_latency - pred
 
         # RLS Gain vector: k = (P @ x) / (lambda + x.T @ P @ x)
         Px = np.dot(self.P, x)
         denominator = self.forgetting_factor + float(np.dot(x, Px))
-        if abs(denominator) < 1e-9:
-            denominator = 1e-9
+        if not math.isfinite(denominator) or abs(denominator) < 1e-9:
+            denominator = 1e-9 if denominator >= 0 else -1e-9
         k = Px / denominator
 
-        # Parameter update: theta = theta + k * error
-        self.theta = self.theta + k * error
+        new_theta = self.theta + k * error
+        new_P = (self.P - np.outer(k, Px)) / self.forgetting_factor
+        new_P = 0.5 * (new_P + new_P.T)
 
-        # Covariance update: P = (P - k @ (x.T @ P)) / lambda
-        self.P = (self.P - np.outer(k, Px)) / self.forgetting_factor
+        # Pre-mutation validation: ensure computed state is strictly finite
+        if not np.all(np.isfinite(new_theta)) or not np.all(np.isfinite(new_P)):
+            raise ValueError("RLS update yielded non-finite parameters; model state preserved")
 
-        # Symmetrize P to prevent numerical drift
-        self.P = 0.5 * (self.P + self.P.T)
+        self.theta = new_theta
+        self.P = new_P
 
         abs_err = abs(error)
         self.error_history.append(abs_err)
@@ -191,6 +209,8 @@ class OnlineLatencyPredictor:
     ) -> float:
         """Predict expected execution latency in milliseconds for a candidate node."""
         x = self.extract_features(report, task)
+        if not np.all(np.isfinite(x)):
+            raise ValueError("Extracted feature vector contains non-finite values")
         model = self._get_or_create_model(node_id)
         pred = model.predict(x)
         return round(pred, 2)
@@ -212,6 +232,8 @@ class OnlineLatencyPredictor:
                 f"Actual latency must be positive and finite: {actual_latency_ms}"
             )
         x = self.extract_features(report, task)
+        if not np.all(np.isfinite(x)):
+            raise ValueError("Extracted feature vector contains non-finite values")
         model = self._get_or_create_model(node_id)
         abs_err = model.update(x, actual_latency_ms)
         self.all_errors.append(abs_err)

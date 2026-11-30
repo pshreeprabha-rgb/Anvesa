@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections import deque
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -25,14 +27,24 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Persistent orchestrator state
+# Configurable maximum capacity for in-memory placement decision events
+MAX_EVENT_HISTORY: int = 1000
+
+# Valid policy names and aliases
+VALID_POLICIES: set[str] = {p.value for p in PolicyType} | {
+    "baseline",
+    "node_trust",
+    "online_predictor",
+}
+
+# Persistent orchestrator state with bounded event history
 predictor = OnlineLatencyPredictor()
 node_trust_tracker = NodeLevelTrustTracker()
 policy_scheduler = PolicyScheduler(
     predictor=predictor,
     node_trust_tracker=node_trust_tracker,
 )
-event_history: list[dict[str, Any]] = []
+event_history: deque[dict[str, Any]] = deque(maxlen=MAX_EVENT_HISTORY)
 
 
 class ScheduleRequest(BaseModel):
@@ -80,6 +92,18 @@ def list_policies() -> dict[str, list[dict[str, str]]]:
 @app.post("/schedule", response_model=PlacementDecision)
 def schedule(req: ScheduleRequest) -> PlacementDecision:
     """Evaluate identical task offloading requests under any chosen policy."""
+    pol_clean = req.policy.lower().strip()
+    if "." in pol_clean:
+        pol_clean = pol_clean.split(".")[-1]
+    if pol_clean not in VALID_POLICIES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unsupported policy: '{req.policy}'. Valid policies: "
+                f"{sorted(VALID_POLICIES)}"
+            ),
+        )
+
     try:
         decision = policy_scheduler.schedule(
             policy=req.policy,
@@ -92,7 +116,7 @@ def schedule(req: ScheduleRequest) -> PlacementDecision:
             decision_time=req.decision_time,
             normalize_cost=req.normalize_cost,
         )
-        # Record candidate breakdown event
+        # Record candidate breakdown event into bounded history
         event = format_placement_event(decision, task=req.task)
         event_history.append(event)
         return decision
@@ -106,11 +130,16 @@ def schedule(req: ScheduleRequest) -> PlacementDecision:
 def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
     """Update online regression predictor and node trust from execution outcomes."""
     res = req.result
-    actual_lat = res.actual.get("latency_ms", 20.0)
 
-    # 1. Update online regression predictor if report & task provided
+    actual_lat: float | None = None
+    if "latency_ms" in res.actual:
+        val = res.actual["latency_ms"]
+        if val is not None and math.isfinite(val) and val > 0:
+            actual_lat = float(val)
+
+    # 1. Update online regression predictor ONLY on valid measured latency
     prediction_error = None
-    if req.report and req.task:
+    if actual_lat is not None and req.report and req.task:
         try:
             prediction_error = predictor.update(
                 node_id=res.node_id,
@@ -121,7 +150,7 @@ def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
         except (ValueError, KeyError, TypeError):
             prediction_error = None
 
-    # 2. Update node-level trust
+    # 2. Update node-level trust even if measured latency is absent
     updated_trust = node_trust_tracker.record_execution_outcome(
         node_id=res.node_id,
         success=res.success,
@@ -137,6 +166,21 @@ def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
 
 
 @app.get("/events")
-def get_events() -> dict[str, list[dict[str, Any]]]:
-    """Retrieve recorded placement decision events."""
-    return {"events": event_history}
+def get_events(limit: int = 100) -> dict[str, Any]:
+    """Retrieve recorded placement decision events with bounded retrieval.
+
+    Args:
+        limit: Maximum number of recent events to return (default: 100, clamped to 1..1000).
+
+    Returns:
+        Dictionary containing bounded events list and retention metadata.
+    """
+    bounded_limit = max(1, min(limit, MAX_EVENT_HISTORY))
+    events_list = list(event_history)
+    selected = events_list[-bounded_limit:] if events_list else []
+    return {
+        "events": selected,
+        "count": len(selected),
+        "total_retained": len(events_list),
+        "max_retention": MAX_EVENT_HISTORY,
+    }

@@ -129,7 +129,7 @@ def test_api_schedule_endpoint_arrro():
 
 def test_api_schedule_endpoint_all_policies():
     """Verify /schedule works seamlessly across all policies on identical inputs."""
-    policies = ["arrro", "greedy", "no_risk", "no_feedback", "node_level_trust", "online_ml"]
+    policies = ["arrro", "greedy", "no_risk", "no_feedback", "node_level_trust", "online_ml", "baseline", "node_trust"]
     for pol in policies:
         payload = get_mock_payload(pol)
         response = client.post("/schedule", json=payload)
@@ -139,8 +139,22 @@ def test_api_schedule_endpoint_all_policies():
         assert data["selected_node"] in {"edge_a", "edge_b"}
 
 
+def test_api_schedule_rejects_unsupported_policy():
+    """Verify /schedule rejects unsupported policy names with HTTP 400."""
+    payload = get_mock_payload("nonexistent_policy")
+    response = client.post("/schedule", json=payload)
+    assert response.status_code == 400
+    assert "Unsupported policy" in response.json()["detail"]
+
+
 def test_api_feedback_and_events():
-    """Verify submitting execution feedback and retrieving logged events."""
+    """Verify submitting execution feedback and retrieving logged events (self-contained)."""
+    # Create a placement event by submitting a scheduling request first
+    sched_payload = get_mock_payload("arrro")
+    sched_res = client.post("/schedule", json=sched_payload)
+    assert sched_res.status_code == 200
+
+    # Submit feedback with measured latency
     feedback_payload = {
         "result": {
             "schema_version": "1.0",
@@ -157,7 +171,34 @@ def test_api_feedback_and_events():
     assert fb_res.status_code == 200
     assert fb_res.json()["status"] == "feedback_recorded"
 
-    # Check event history
-    events_res = client.get("/events")
+    # Check bounded event history
+    events_res = client.get("/events?limit=5")
     assert events_res.status_code == 200
-    assert len(events_res.json()["events"]) >= 1
+    events_data = events_res.json()
+    assert "events" in events_data
+    assert len(events_data["events"]) >= 1
+    assert "count" in events_data
+    assert "max_retention" in events_data
+    assert events_data["max_retention"] == 1000
+
+
+def test_api_feedback_without_latency_does_not_train_predictor():
+    """Verify feedback without measured latency updates node trust but does not train predictor."""
+    feedback_payload = {
+        "result": {
+            "schema_version": "1.0",
+            "task_id": "api-task-002",
+            "node_id": "edge_b",
+            "started_at": "2026-11-30T10:00:01Z",
+            "completed_at": "2026-11-30T10:00:02Z",
+            "success": False,
+            "actual": {},
+            "predicted": {},
+        }
+    }
+    fb_res = client.post("/feedback", json=feedback_payload)
+    assert fb_res.status_code == 200
+    data = fb_res.json()
+    assert data["status"] == "feedback_recorded"
+    assert data["prediction_error"] is None
+    assert "updated_node_trust" in data

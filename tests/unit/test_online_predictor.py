@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.common.schemas import (
+    ReliabilityEstimate,
     ResourceMetrics,
     ResourceReport,
+    ResourceScore,
     Task,
     TaskRequirements,
     TaskWeights,
 )
 from src.scheduler.predictor import OnlineLatencyPredictor
+from src.scheduler.scheduler import decide
 
 
 def make_report(node_id: str, latency: float = 20.0, queue: int = 1) -> ResourceReport:
@@ -110,3 +114,84 @@ def test_predictor_node_isolation():
     pred_b_after = predictor.predict("node-B", report_b, task)
     assert pred_b_after == pred_b_before
     assert predictor.predict("node-A", report_a, task) > pred_b_after
+
+
+def test_predictor_rejects_non_finite_inputs_and_preserves_state():
+    """Verify that non-finite feature vectors or latencies are rejected without corrupting theta or P."""
+    predictor = OnlineLatencyPredictor()
+    model = predictor._get_or_create_model("node-test")
+
+    orig_theta = np.copy(model.theta)
+    orig_P = np.copy(model.P)
+
+    report = make_report("node-test")
+    task = make_task()
+
+    # 1. Non-finite actual latency rejected
+    with pytest.raises(ValueError, match="Actual latency must be positive and finite"):
+        predictor.update("node-test", report, task, actual_latency_ms=float("nan"))
+
+    with pytest.raises(ValueError, match="Actual latency must be positive and finite"):
+        predictor.update("node-test", report, task, actual_latency_ms=float("inf"))
+
+    # 2. Non-finite feature vector rejected
+    bad_x = np.array([1.0, np.nan, 0.2, 0.5, 0.2, 0.1, 0.2, 0.15, 0.3, 0.6])
+    with pytest.raises(ValueError, match="Feature vector must contain only finite numbers"):
+        model.update(bad_x, actual_latency=25.0)
+
+    # Verify model state is completely uncorrupted and unchanged
+    np.testing.assert_array_equal(model.theta, orig_theta)
+    np.testing.assert_array_equal(model.P, orig_P)
+    assert np.all(np.isfinite(model.theta))
+    assert np.all(np.isfinite(model.P))
+
+
+def test_online_predictions_influence_node_selection():
+    """Verify that online predictions directly influence performance cost and node placement."""
+    task = make_task()
+
+    # Node-A reports slightly lower latency (15ms) vs Node-B (20ms)
+    report_a = make_report("node-A", latency=15.0)
+    report_b = make_report("node-B", latency=20.0)
+
+    perfect_score = ResourceScore(reliability=0.95, uncertainty=0.05)
+    estimates = [
+        ReliabilityEstimate(
+            schema_version="1.0",
+            node_id=nid,
+            timestamp="2026-11-30T10:00:00Z",
+            resources={r: perfect_score for r in ["cpu", "ram", "bandwidth", "latency", "queue"]},
+        )
+        for nid in ["node-A", "node-B"]
+    ]
+
+    # Without predictor, Node-A wins due to lower reported latency (15ms < 20ms)
+    decision_without = decide(
+        task=task,
+        reports=[report_a, report_b],
+        estimates=estimates,
+        lambda_value=0.5,
+        normalize_cost=True,
+    )
+    assert decision_without.selected_node == "node-A"
+
+    # Train predictor: Node-A actually has severe hidden latency (e.g. 150ms execution)
+    predictor = OnlineLatencyPredictor()
+    for _ in range(5):
+        predictor.update("node-A", report_a, task, actual_latency_ms=150.0)
+        predictor.update("node-B", report_b, task, actual_latency_ms=22.0)
+
+    # With predictor, predicted latency is used in performance-cost calculation -> Node-B wins
+    decision_with = decide(
+        task=task,
+        reports=[report_a, report_b],
+        estimates=estimates,
+        lambda_value=0.5,
+        normalize_cost=True,
+        predictor=predictor,
+    )
+    assert decision_with.selected_node == "node-B"
+    # Verify candidate expected latency breakdown reflects predictor
+    cand_a = next(c for c in decision_with.ranked_candidates if c.node_id == "node-A")
+    cand_b = next(c for c in decision_with.ranked_candidates if c.node_id == "node-B")
+    assert cand_a.expected_latency_ms > cand_b.expected_latency_ms

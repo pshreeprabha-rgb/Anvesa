@@ -167,3 +167,20 @@ def test_lambda_meaningfully_influences_decision():
         normalize_cost=True,
     )
     assert dec_lambda_2.selected_node == "SlowReliable"
+
+
+def test_normalized_bandwidth_clamping_bounds():
+    """Verify that normalized bandwidth cost is strictly bounded in [0.0, 1.0] across edge conditions."""
+    weights = {"latency": 0.0, "queue": 0.0, "bandwidth": 1.0, "cpu": 0.0, "ram": 0.0}
+
+    # Zero bandwidth -> maximum bandwidth cost (1.0)
+    zero_bw_node = {"latency_ms": 10.0, "queue_length": 0, "bandwidth_mbps": 0.0, "cpu_pct": 0.0, "ram_pct": 0.0}
+    assert calculate_normalized_cost(zero_bw_node, weights) == 1.0
+
+    # Extremely high bandwidth -> cost clamps cleanly to 0.0
+    huge_bw_node = {"latency_ms": 10.0, "queue_length": 0, "bandwidth_mbps": 10000.0, "cpu_pct": 0.0, "ram_pct": 0.0}
+    assert calculate_normalized_cost(huge_bw_node, weights) == 0.0
+
+    # Negative bandwidth input is clamped to non-negative without producing cost > 1.0
+    neg_bw_node = {"latency_ms": 10.0, "queue_length": 0, "bandwidth_mbps": -50.0, "cpu_pct": 0.0, "ram_pct": 0.0}
+    assert calculate_normalized_cost(neg_bw_node, weights) == 1.0

@@ -7,6 +7,8 @@ where trust is attached to the node rather than decomposed into per-resource dim
 
 from __future__ import annotations
 
+import math
+
 from src.common.schemas import (
     ReliabilityEstimate,
     ResourceReport,
@@ -90,20 +92,27 @@ class NodeLevelTrustTracker:
         res = report.resources
         current = self.get_trust(node_id)
 
-        # Basic anomaly check: CPU or RAM > 100%, negative latency, etc.
+        # Basic anomaly check: non-finite values, CPU or RAM out of [0, 100], negative latency/queue/bandwidth
         has_anomaly = (
-            res.cpu_pct > 100.0
+            not math.isfinite(res.cpu_pct)
+            or not math.isfinite(res.ram_pct)
+            or not math.isfinite(res.bandwidth_mbps)
+            or not math.isfinite(res.latency_ms)
+            or res.cpu_pct > 100.0
             or res.cpu_pct < 0.0
             or res.ram_pct > 100.0
             or res.ram_pct < 0.0
             or res.latency_ms < 0.0
+            or res.bandwidth_mbps < 0.0
+            or res.queue_length < 0
         )
 
         if has_anomaly:
-            updated = max(current * 0.7, 0.05)
-            self.node_trust[node_id] = round(updated, 4)
-            self.trust_history[node_id].append(self.node_trust[node_id])
-            return self.node_trust[node_id]
+            # Penalize: anomalous telemetry must strictly reduce or never increase trust
+            updated = min(current, round(current * 0.7, 4))
+            self.node_trust[node_id] = updated
+            self.trust_history[node_id].append(updated)
+            return updated
 
         return current
 

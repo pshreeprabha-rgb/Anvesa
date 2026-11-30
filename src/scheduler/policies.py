@@ -102,12 +102,12 @@ class PolicyScheduler:
         Returns:
             PlacementDecision instance conforming to the shared contract.
         """
-        if hasattr(policy, 'value'):
+        if hasattr(policy, "value"):
             pol_str = str(policy.value).lower().strip()
         else:
             pol_str = str(policy).lower().strip()
-        if '.' in pol_str:
-            pol_str = pol_str.split('.')[-1]
+        if "." in pol_str:
+            pol_str = pol_str.split(".")[-1]
         node_ids = [r.node_id for r in reports]
 
         # 1. Greedy Policy: Trusts every report equally (constant reliability, risk = 0)
@@ -185,16 +185,26 @@ class PolicyScheduler:
             )
 
         # 6. Default / Full ARRRO Method: Multi-resource reliability + normalized cost + lambda * risk
-        active_estimates = estimates or get_constant_reliability_estimates(node_ids)
-        return decide(
-            task=task,
-            reports=reports,
-            estimates=active_estimates,
-            risk_limit=risk_limit,
-            lambda_value=lambda_value,
-            performance_weights=performance_weights,
-            decision_time=decision_time,
-            normalize_cost=normalize_cost,
+        if pol_str in (PolicyType.ARRRO.value, "arrro"):
+            active_estimates = estimates or get_constant_reliability_estimates(node_ids)
+            return decide(
+                task=task,
+                reports=reports,
+                estimates=active_estimates,
+                risk_limit=risk_limit,
+                lambda_value=lambda_value,
+                performance_weights=performance_weights,
+                decision_time=decision_time,
+                normalize_cost=normalize_cost,
+            )
+
+        supported = [p.value for p in PolicyType] + [
+            "baseline",
+            "node_trust",
+            "online_predictor",
+        ]
+        raise ValueError(
+            f"Unsupported policy: '{policy}'. Supported policies: {supported}"
         )
 
 

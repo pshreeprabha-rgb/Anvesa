@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.common.schemas import ResourceMetrics, ResourceReport
 from src.scheduler.node_trust import NodeLevelTrustTracker
 
 
@@ -58,3 +59,25 @@ def test_trust_to_reliability_estimates():
     assert est_a.resources["latency"].reliability == 0.75
     assert est_a.resources["latency"].uncertainty == 0.25
     assert "node_level" in est_a.signals
+
+
+def test_anomalous_telemetry_never_increases_trust():
+    """Verify anomalous telemetry strictly reduces or never increases trust, even at low initial trust."""
+    tracker = NodeLevelTrustTracker(initial_trust=0.02)
+    report = ResourceReport(
+        timestamp="2026-11-30T10:00:00Z",
+        node_id="node-anomalous",
+        sequence=1,
+        resources=ResourceMetrics(
+            cpu_pct=150.0,
+            ram_pct=20.0,
+            bandwidth_mbps=50.0,
+            latency_ms=10.0,
+            queue_length=1,
+            reported_at="2026-11-30T10:00:00Z",
+        ),
+    )
+    initial_trust = tracker.get_trust("node-anomalous")
+    updated_trust = tracker.update_from_report(report)
+    assert updated_trust <= initial_trust
+    assert updated_trust < 0.02
