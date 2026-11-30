@@ -1,4 +1,13 @@
+"""Core scheduler decision engine for ARRRO.
+
+Evaluates feasible edge candidates, balances performance cost and task-specific
+decision risk via lambda, and provides per-candidate diagnostic breakdowns.
+"""
+
+from __future__ import annotations
+
 import math
+from typing import Any
 
 from src.common.schemas import (
     PlacementDecision,
@@ -20,7 +29,25 @@ def decide(
     lambda_value: float = 2.0,
     performance_weights: dict[str, float] | None = None,
     decision_time: str | None = None,
+    normalize_cost: bool = False,
+    predictor: Any | None = None,
 ) -> PlacementDecision:
+    """Select the optimal edge node for an offloading task.
+
+    Args:
+        task: Offloading task containing requirements and weights.
+        reports: Real-time telemetry reports from candidate edge nodes.
+        estimates: Multi-resource reliability and uncertainty estimates.
+        risk_limit: Maximum permissible decision risk.
+        lambda_value: Trade-off weight balancing cost and risk.
+        performance_weights: Metric importance weights for performance cost.
+        decision_time: ISO timestamp string for the decision.
+        normalize_cost: If True, uses normalized cost in [0, 1] so lambda matters.
+        predictor: Optional online regression predictor for latency estimation.
+
+    Returns:
+        PlacementDecision containing selected node and per-candidate breakdown.
+    """
     if (
         not math.isfinite(risk_limit)
         or not math.isfinite(lambda_value)
@@ -43,8 +70,7 @@ def decide(
     for name, weight in performance_weights.items():
         if not math.isfinite(weight) or weight < 0:
             raise ValueError(
-                f"Performance weight '{name}' must be finite "
-                "and non-negative"
+                f"Performance weight '{name}' must be finite and non-negative"
             )
 
     estimate_by_node = {
@@ -69,8 +95,7 @@ def decide(
         for name, value in resource_values.items():
             if not math.isfinite(value):
                 raise ValueError(
-                    f"Resource '{name}' must be finite "
-                    f"for node '{report.node_id}'"
+                    f"Resource '{name}' must be finite for node '{report.node_id}'"
                 )
 
         if not is_feasible(resources, requirements):
@@ -79,8 +104,7 @@ def decide(
         estimate = estimate_by_node.get(report.node_id)
         if estimate is None:
             raise ValueError(
-                f"Missing reliability estimates for node "
-                f"'{report.node_id}'"
+                f"Missing reliability estimates for node '{report.node_id}'"
             )
 
         node = {
@@ -104,20 +128,32 @@ def decide(
             {"weights": weights},
             reliability_data,
         )
-        performance = calculate_cost(node, performance_weights)
+
+        # Expected execution time (using online predictor if provided, else report latency)
+        expected_latency: float | None = None
+        if predictor is not None and hasattr(predictor, "predict"):
+            expected_latency = float(predictor.predict(report.node_id, report, task))
+        else:
+            expected_latency = float(resources.latency_ms)
+
+        # Performance cost calculation
+        performance = calculate_cost(
+            node,
+            performance_weights,
+            normalize=normalize_cost,
+            task_requirements=requirements,
+        )
 
         if not math.isfinite(performance) or not math.isfinite(risk):
             raise ValueError(
-                f"Calculated cost and risk must be finite "
-                f"for node '{report.node_id}'"
+                f"Calculated cost and risk must be finite for node '{report.node_id}'"
             )
 
         objective = performance + lambda_value * risk
 
         if not math.isfinite(objective):
             raise ValueError(
-                f"Calculated objective must be finite "
-                f"for node '{report.node_id}'"
+                f"Calculated objective must be finite for node '{report.node_id}'"
             )
 
         candidates.append({
@@ -125,6 +161,7 @@ def decide(
             "performance_cost": performance,
             "decision_risk": risk,
             "objective": objective,
+            "expected_latency_ms": expected_latency,
         })
 
     if not candidates:
@@ -169,6 +206,9 @@ def decide(
             RankedCandidate(
                 node_id=candidate["node_id"],
                 objective=candidate["objective"],
+                expected_latency_ms=candidate.get("expected_latency_ms"),
+                performance_cost=candidate["performance_cost"],
+                decision_risk=candidate["decision_risk"],
             )
             for candidate in ranked
         ],
