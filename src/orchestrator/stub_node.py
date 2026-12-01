@@ -1,14 +1,18 @@
 """Lightweight stub edge node agent for Docker Compose integration testing."""
 from __future__ import annotations
+
 import os
 from datetime import datetime, timezone
+
 from fastapi import FastAPI
+
 from src.common.schemas import (
     ExecutionResult,
     ResourceMetrics,
     ResourceReport,
     Task,
 )
+
 app = FastAPI(title="ARRRO Stub Edge Node", version="0.1.0")
 NODE_ID = os.getenv("NODE_ID", "node-stub")
 BASE_CPU = float(os.getenv("BASE_CPU_PCT", "20.0"))
