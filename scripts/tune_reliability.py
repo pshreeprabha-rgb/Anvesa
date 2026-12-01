@@ -19,12 +19,32 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.reliability.tracker import ReliabilityTracker  # noqa: E402
+from src.reliability.tracker import ReliabilityTracker
+
+MIN_REQUIRED_SAMPLES = 11
 
 
 def _iso_sec(sec: int) -> str:
     dt = datetime.fromtimestamp(sec, tz=timezone.utc)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _normalize_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Ensure optional tuning sections and keys exist on a configuration dict."""
+    normalized = deepcopy(cfg) if isinstance(cfg, dict) else {}
+    section_defaults: tuple[tuple[str, dict[str, float]], ...] = (
+        ("forgetting", {"rho": 0.88}),
+        ("signals", {"latency_tolerance": 0.20}),
+        ("bounds", {"max_drop_step": 0.15, "max_recover_step": 0.06}),
+    )
+    for section, defaults in section_defaults:
+        sec_dict = normalized.get(section)
+        if not isinstance(sec_dict, dict):
+            sec_dict = {}
+            normalized[section] = sec_dict
+        for key, default_val in defaults.items():
+            sec_dict.setdefault(key, default_val)
+    return normalized
 
 
 def _run_image_workload_ms() -> float:
@@ -254,15 +274,31 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.events is None and args.capture_samples < MIN_REQUIRED_SAMPLES:
+        parser.error(
+            f"--capture-samples must be at least {MIN_REQUIRED_SAMPLES} "
+            f"(got {args.capture_samples})."
+        )
+
     with args.config.open("r", encoding="utf-8") as fh:
-        base_cfg = yaml.safe_load(fh)
+        base_cfg = _normalize_config(yaml.safe_load(fh))
 
     if args.events is not None:
         samples = load_events_samples(args.events)
+        if len(samples) < MIN_REQUIRED_SAMPLES:
+            raise ValueError(
+                f"Events file {args.events} must contain at least "
+                f"{MIN_REQUIRED_SAMPLES} usable rows (got {len(samples)})."
+            )
         print(f"Loaded {len(samples)} telemetry samples from {args.events}")
     else:
         print(f"Capturing {args.capture_samples} live local samples...")
         samples = capture_local_samples(args.capture_samples)
+        if len(samples) < MIN_REQUIRED_SAMPLES:
+            raise ValueError(
+                f"Captured samples must be at least {MIN_REQUIRED_SAMPLES} "
+                f"(got {len(samples)})."
+            )
         lats = [s["latency_ms"] for s in samples]
         print(
             f"Captured {len(samples)} samples "
@@ -280,7 +316,7 @@ def main() -> None:
         [0.05, 0.06, 0.08],
     )
     for rho, lat_tol, drop_step, rec_step in grid:
-        cand = deepcopy(base_cfg)
+        cand = _normalize_config(base_cfg)
         cand["forgetting"]["rho"] = rho
         cand["signals"]["latency_tolerance"] = lat_tol
         cand["bounds"]["max_drop_step"] = drop_step

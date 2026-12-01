@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import random
+import sys
+from pathlib import Path
 
+import pytest
+
+from scripts.tune_reliability import _normalize_config
+from scripts.tune_reliability import main as tune_main
+from src.reliability.signals import calculate_cross_resource_inconsistency
 from src.reliability.tracker import ReliabilityTracker
 
 
@@ -178,3 +186,204 @@ def test_node_c_lie_fault_drops_trust_and_recovers_after_fix() -> None:
 
     r_after_recovery = tracker.get_estimate("node-c").resources["cpu"].reliability
     assert r_after_recovery > 0.75
+
+
+def test_missing_explicit_config_raises_file_not_found() -> None:
+    with pytest.raises(FileNotFoundError):
+        ReliabilityTracker(config="configs/does_not_exist.yaml")
+
+    default_tracker = ReliabilityTracker(config=None)
+    assert default_tracker.get_estimate("node-default").resources["cpu"].reliability == 0.5
+
+
+def test_null_and_zero_metrics_handled_safely() -> None:
+    penalty = calculate_cross_resource_inconsistency(
+        {
+            "cpu_pct": None,
+            "ram_pct": 0.0,
+            "bandwidth_mbps": 100.0,
+            "latency_ms": 10.0,
+            "queue_length": 0.0,
+        }
+    )
+    assert penalty == 0.0
+
+    tracker = ReliabilityTracker()
+    est = tracker.process_report(
+        {
+            "node_id": "node-null",
+            "sequence": 0,
+            "timestamp": _iso_sec(0),
+            "resources": {
+                "cpu_pct": None,
+                "ram_pct": 0.0,
+                "reported_at": _iso_sec(0),
+            },
+        },
+        current_time=_iso_sec(0),
+    )
+    assert est.resources["cpu"].reliability == 0.5
+    assert est.resources["ram"].reliability > 0.5
+
+
+def test_non_finite_metrics_rejected_without_adding_positive_evidence() -> None:
+    tracker = ReliabilityTracker()
+    est = tracker.process_report(
+        {
+            "node_id": "node-inf",
+            "sequence": 0,
+            "timestamp": _iso_sec(0),
+            "resources": {
+                "queue_length": float("inf"),
+                "cpu_pct": float("nan"),
+                "reported_at": _iso_sec(0),
+            },
+        },
+        current_time=_iso_sec(0),
+    )
+    assert est.resources["queue_length"].reliability == 0.5
+    assert est.resources["cpu"].reliability == 0.5
+
+
+def test_reports_cannot_restore_trust_while_execution_errors_unresolved() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_report(_make_report("node-block", 0, 0), current_time=_iso_sec(0))
+    tracker.process_execution_feedback(
+        {
+            "selected_node": "node-block",
+            "success": False,
+            "actual": {"latency_ms": 200.0},
+            "predicted": {"latency_ms": 20.0},
+        },
+        current_time=_iso_sec(2),
+    )
+    r_after_fail = tracker.get_estimate("node-block", current_time=_iso_sec(2)).resources["cpu"].reliability
+
+    for idx in range(1, 11):
+        sec = 2 + idx * 2
+        tracker.process_report(_make_report("node-block", idx, sec), current_time=_iso_sec(sec))
+
+    r_after_clean_reports = tracker.get_estimate("node-block", current_time=_iso_sec(22)).resources["cpu"].reliability
+    assert r_after_clean_reports <= r_after_fail
+
+    tracker.process_execution_feedback(
+        {
+            "selected_node": "node-block",
+            "success": True,
+            "actual": {"latency_ms": 20.0},
+            "predicted": {"latency_ms": 20.0},
+        },
+        current_time=_iso_sec(24),
+    )
+    r_after_good_fb = tracker.get_estimate("node-block", current_time=_iso_sec(24)).resources["cpu"].reliability
+    assert r_after_good_fb > r_after_clean_reports
+
+
+def test_null_feedback_values_do_not_inflate_reliability() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_execution_feedback(
+        {
+            "selected_node": "node-null-fb",
+            "success": True,
+            "actual": {"latency_ms": 20.0},
+            "predicted": {"latency_ms": None},
+        }
+    )
+    est = tracker.get_estimate("node-null-fb")
+    assert est.resources["latency"].reliability == 0.5
+    assert est.resources["cpu"].reliability == 0.5
+
+
+def test_feedback_ages_prior_evidence_and_tracks_effective_time() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_report(_make_report("node-fb-ts", 0, 0), current_time=_iso_sec(0))
+
+    est_fb = tracker.process_execution_feedback(
+        {
+            "selected_node": "node-fb-ts",
+            "success": True,
+            "actual": {"latency_ms": 20.0},
+            "predicted": {"latency_ms": 20.0},
+        },
+        current_time=_iso_sec(100),
+    )
+    assert est_fb is not None
+    assert est_fb.timestamp == _iso_sec(100)
+
+    est_read = tracker.get_estimate("node-fb-ts", current_time=_iso_sec(100))
+    assert est_read.resources["cpu"].reliability == est_fb.resources["cpu"].reliability
+    assert est_read.resources["cpu"].uncertainty == est_fb.resources["cpu"].uncertainty
+
+
+def test_get_estimate_reads_do_not_mutate_subsequent_report_posteriors() -> None:
+    tracker_direct = ReliabilityTracker()
+    tracker_polled = ReliabilityTracker()
+
+    tracker_direct.process_report(_make_report("node-poll", 0, 0), current_time=_iso_sec(0))
+    tracker_polled.process_report(_make_report("node-poll", 0, 0), current_time=_iso_sec(0))
+
+    for _ in range(3):
+        tracker_polled.get_estimate("node-poll", current_time=_iso_sec(10))
+
+    tracker_direct.process_report(_make_report("node-poll", 1, 10), current_time=_iso_sec(10))
+    tracker_polled.process_report(_make_report("node-poll", 1, 10), current_time=_iso_sec(10))
+
+    est_direct = tracker_direct.get_estimate("node-poll", current_time=_iso_sec(10))
+    est_polled = tracker_polled.get_estimate("node-poll", current_time=_iso_sec(10))
+    assert est_polled.resources["cpu"].reliability == pytest.approx(est_direct.resources["cpu"].reliability)
+    assert est_polled.resources["cpu"].uncertainty == pytest.approx(est_direct.resources["cpu"].uncertainty)
+
+
+def test_untimed_get_estimate_uses_newest_resource_timestamp() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_report(
+        {
+            "node_id": "node-ts",
+            "sequence": 0,
+            "timestamp": _iso_sec(0),
+            "resources": {"cpu_pct": 25.0, "reported_at": _iso_sec(0)},
+        },
+        current_time=_iso_sec(0),
+    )
+    tracker.process_report(
+        {
+            "node_id": "node-ts",
+            "sequence": 1,
+            "timestamp": _iso_sec(20),
+            "resources": {"ram_pct": 30.0, "reported_at": _iso_sec(20)},
+        },
+        current_time=_iso_sec(20),
+    )
+    est = tracker.get_estimate("node-ts")
+    assert est.timestamp == _iso_sec(20)
+
+
+def test_tune_reliability_validation_and_config_normalization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    normalized = _normalize_config({})
+    assert "forgetting" in normalized
+    assert "signals" in normalized
+    assert "bounds" in normalized
+
+    monkeypatch.setattr(sys, "argv", ["tune_reliability.py", "--capture-samples", "10"])
+    with pytest.raises(SystemExit) as exc_info:
+        tune_main()
+    assert exc_info.value.code != 0
+
+    cfg_path = tmp_path / "empty.yaml"
+    cfg_path.write_text("{}\n", encoding="utf-8")
+    events_path = tmp_path / "events.jsonl"
+    rows = [
+        json.dumps({"resources": {"cpu_pct": 25.0, "latency_ms": 15.0}})
+        for _ in range(10)
+    ]
+    events_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["tune_reliability.py", "--config", str(cfg_path), "--events", str(events_path)],
+    )
+    with pytest.raises(ValueError, match="at least 11"):
+        tune_main()

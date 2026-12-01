@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 EPS = 1e-6
 
@@ -13,6 +14,19 @@ def clamp01(value: float) -> float:
     if math.isnan(value) or math.isinf(value):
         return 1.0
     return max(0.0, min(1.0, float(value)))
+
+
+def _select_metric(
+    resources: dict[str, Any],
+    keys: tuple[str, ...],
+    default: float,
+) -> float:
+    """Return the first non-null metric among aliases (preserving 0.0), or default."""
+    for key in keys:
+        val = resources.get(key)
+        if val is not None:
+            return float(val)
+    return default
 
 
 def calculate_staleness(
@@ -29,7 +43,11 @@ def calculate_staleness(
 
 def calculate_temporal_instability(history: Sequence[float]) -> float:
     """Compute normalized coefficient of variation over a rolling metric window."""
-    clean = [float(v) for v in history if v is not None and not math.isnan(float(v))]
+    clean = [
+        float(v)
+        for v in history
+        if v is not None and math.isfinite(float(v))
+    ]
     if len(clean) < 2:
         return 0.0
     mean_val = sum(clean) / len(clean)
@@ -39,16 +57,16 @@ def calculate_temporal_instability(history: Sequence[float]) -> float:
     return clamp01(cv * 2.0)
 
 
-def calculate_cross_resource_inconsistency(resources: dict[str, float]) -> float:
+def calculate_cross_resource_inconsistency(resources: dict[str, Any]) -> float:
     """Detect physical contradictions assuming cpu_pct and ram_pct are PERCENT USED."""
     if not resources:
         return 0.0
 
-    cpu_used = float(resources.get("cpu_pct", resources.get("cpu", 50.0)))
-    ram_used = float(resources.get("ram_pct", resources.get("ram", 50.0)))
-    bw = float(resources.get("bandwidth_mbps", resources.get("bandwidth", 100.0)))
-    lat = float(resources.get("latency_ms", resources.get("latency", 10.0)))
-    q_len = float(resources.get("queue_length", 0.0))
+    cpu_used = _select_metric(resources, ("cpu_pct", "cpu"), 50.0)
+    ram_used = _select_metric(resources, ("ram_pct", "ram"), 50.0)
+    bw = _select_metric(resources, ("bandwidth_mbps", "bandwidth"), 100.0)
+    lat = _select_metric(resources, ("latency_ms", "latency"), 10.0)
+    q_len = _select_metric(resources, ("queue_length",), 0.0)
 
     penalties: list[float] = []
 
@@ -66,9 +84,10 @@ def calculate_cross_resource_inconsistency(resources: dict[str, float]) -> float
     if cpu_used > 95.0 and ram_used < 5.0:
         penalties.append(clamp01((cpu_used - 95.0) / 5.0))
 
-    # Rule 4: Out-of-bounds physical values
+    # Rule 4: Out-of-bounds or non-finite physical values
     if (
-        cpu_used < 0.0
+        not all(math.isfinite(v) for v in (cpu_used, ram_used, bw, lat, q_len))
+        or cpu_used < 0.0
         or cpu_used > 100.0
         or ram_used < 0.0
         or ram_used > 100.0
