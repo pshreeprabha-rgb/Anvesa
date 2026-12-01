@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from src.api.service import app
+from src.api.service import app, node_trust_tracker, predictor
 
 client = TestClient(app)
 
@@ -184,6 +184,17 @@ def test_api_feedback_and_events():
 
 def test_api_feedback_without_latency_does_not_train_predictor():
     """Verify feedback without measured latency updates node trust but does not train predictor."""
+    mock_payload = get_mock_payload("arrro")
+    task_data = dict(mock_payload["task"], task_id="api-task-002")
+    report_data = mock_payload["reports"][1]  # edge_b report
+
+    trust_before = node_trust_tracker.get_trust("edge_b")
+    updates_before = (
+        predictor.node_models["edge_b"].update_count
+        if "edge_b" in predictor.node_models
+        else 0
+    )
+
     feedback_payload = {
         "result": {
             "schema_version": "1.0",
@@ -194,7 +205,9 @@ def test_api_feedback_without_latency_does_not_train_predictor():
             "success": False,
             "actual": {},
             "predicted": {},
-        }
+        },
+        "report": report_data,
+        "task": task_data,
     }
     fb_res = client.post("/feedback", json=feedback_payload)
     assert fb_res.status_code == 200
@@ -202,3 +215,11 @@ def test_api_feedback_without_latency_does_not_train_predictor():
     assert data["status"] == "feedback_recorded"
     assert data["prediction_error"] is None
     assert "updated_node_trust" in data
+    assert data["updated_node_trust"] < trust_before
+
+    updates_after = (
+        predictor.node_models["edge_b"].update_count
+        if "edge_b" in predictor.node_models
+        else 0
+    )
+    assert updates_after == updates_before
