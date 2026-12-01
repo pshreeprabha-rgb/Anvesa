@@ -1,18 +1,31 @@
-history_window: 10
-recent_error_window: 3
+# Bayesian Beta Reliability & Uncertainty Configuration (Testbed & Simulation)
+prior:
+  alpha_0: 1.0              # Cold-start positive pseudo-count (R_0 = 0.5)
+  beta_0: 1.0               # Cold-start negative pseudo-count
 
-weights:
-  staleness: 0.45
-  history_error: 0.25
-  temporal_instability: 0.15
-  cross_resource_inconsistency: 0.15
+forgetting:
+  rho: 0.88                 # Per-observation retention factor in (0, 1)
+  time_decay_tau_s: 10.0    # Time-decay constant (seconds) when a node stops reporting
 
-uncertainty_weights:
-  sparsity: 0.65
-  staleness: 0.15
-  temporal_instability: 0.10
-  recent_error: 0.10
+signals:
+  max_staleness_s: 4.0      # Whole-second age threshold (belt runs at 1 photo / 2s)
+  history_window: 10        # Rolling window for temporal instability
+  feedback_window: 5        # Rolling window for recent prediction error
+  latency_tolerance: 0.20   # Relative error within 20% counts as accurate
 
-smoothing:
-  drop_step: 0.35
-  recovery_step: 0.10
+observation_weights:
+  error: 0.45               # Execution prediction error weight
+  inconsistency: 0.25       # Cross-resource contradiction weight
+  staleness: 0.20           # Report age weight
+  instability: 0.10         # Metric jitter weight
+
+uncertainty:
+  vacuity_weight: 0.65      # Epistemic uncertainty: (alpha_0 + beta_0) / (alpha + beta)
+  std_weight: 0.35          # Aleatoric uncertainty: 2 * Beta posterior std dev
+  signal_weight: 0.35       # Immediate anomaly boost for stale/lying/jittery nodes
+
+bounds:
+  max_drop_step: 0.15       # Fast penalty when a node lies or fails
+  max_recover_step: 0.06    # Gradual recovery after fault clears
+  constant_reliability_value: 0.80
+  constant_uncertainty_value: 0.20
