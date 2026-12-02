@@ -229,8 +229,8 @@ class OrchestratorState:
                 )
         self.node_fault_states[node_id] = curr
         return emitted
-    def get_nodes_status(self) -> list[dict[str, Any]]:
-        """Return per-node trust, uncertainty, claimed metrics, and active faults."""
+    def get_nodes_status(self, include_inspector: bool = False) -> list[dict[str, Any]]:
+        """Return per-node trust, uncertainty, and claimed metrics (ground-truth faults only if include_inspector=True)."""
         node_ids = sorted(
             set(self.latest_reports.keys())
             | set(self.latest_estimates.keys())
@@ -268,7 +268,7 @@ class OrchestratorState:
                     "mean_uncertainty": mean_unc,
                     "trust": trust_by_res,
                     "uncertainty": unc_by_res,
-                    "active_faults": active_faults,
+                    **({"active_faults": active_faults} if include_inspector else {}),
                     "claimed": rep.resources.model_dump() if rep is not None else None,
                     "sequence": rep.sequence if rep is not None else None,
                 }
@@ -589,6 +589,7 @@ class ExperimentController:
             self.status = "idle"
         summary = {
             "comparison_id": comparison_id,
+            "execution_mode": "sequential_replay",
             "seed": seed,
             "count": count,
             "interval_s": interval_s,
@@ -699,11 +700,16 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
     async def experiment_reset(policy: str | None = None) -> dict[str, Any]:
         return await app.state.experiment.reset(policy=policy)
     @app.get("/nodes/status")
-    def nodes_status() -> dict[str, Any]:
+    def nodes_status(
+        include_inspector: bool = Query(
+            default=False,
+            description="Include ground-truth active_faults (Inspector view only; never use in Scheduler view).",
+        ),
+    ) -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch
         return {
             "policy": orch.policy,
-            "nodes": orch.get_nodes_status(),
+            "nodes": orch.get_nodes_status(include_inspector=include_inspector),
         }
     @app.post("/experiment/compare")
     async def experiment_compare(req: ExperimentStartRequest) -> dict[str, Any]:

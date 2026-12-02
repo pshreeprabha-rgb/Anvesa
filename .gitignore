@@ -45,3 +45,5 @@ __pycache__/
 data/photos/good/
 data/photos/defective/
 data/photos/masks/
+data/photos/defect/
+data/photos/*.png
