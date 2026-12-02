@@ -370,11 +370,20 @@ class ReliabilityTracker:
             current_time
             if current_time is not None
             else (
-                _get_field(result, "timestamp", None)
-                or _get_field(result, "completed_at", None)
-                or _get_field(result, "evaluated_at", None)
-                or _get_field(task, "timestamp", None)
-                or _get_field(task, "completed_at", None)
+                next(
+                    (
+                        ts
+                        for ts in (
+                            _get_field(result, "timestamp", None),
+                            _get_field(result, "completed_at", None),
+                            _get_field(result, "evaluated_at", None),
+                            _get_field(task, "timestamp", None),
+                            _get_field(task, "completed_at", None),
+                        )
+                        if ts is not None
+                    ),
+                    None,
+                )
             )
         )
 
@@ -397,7 +406,11 @@ class ReliabilityTracker:
                 state.alpha += 2.0 * quality
                 state.beta += 2.0 * (1.0 - quality)
                 if fb_ts is not None:
-                    state.last_feedback_time = fb_ts
+                    state.last_feedback_time = (
+                        fb_ts
+                        if state.last_feedback_time is None
+                        else max(state.last_feedback_time, fb_ts)
+                    )
                 state.trust_blocked = (not success) or (err > 0.5)
                 state.latest_signals["history_error"] = clamp01(
                     sum(state.error_history) / len(state.error_history)
@@ -429,7 +442,11 @@ class ReliabilityTracker:
                     state.alpha += ev * (1.0 - lat_err)
                     state.beta += ev * lat_err
                     if fb_ts is not None:
-                        state.last_feedback_time = fb_ts
+                        state.last_feedback_time = (
+                            fb_ts
+                            if state.last_feedback_time is None
+                            else max(state.last_feedback_time, fb_ts)
+                        )
                     state.trust_blocked = (not success) or (lat_err > 0.5)
                     state.latest_signals["history_error"] = clamp01(
                         sum(state.error_history) / len(state.error_history)
@@ -443,7 +460,11 @@ class ReliabilityTracker:
                 state.error_history.append(0.90)
                 state.beta += 1.5
                 if fb_ts is not None:
-                    state.last_feedback_time = fb_ts
+                    state.last_feedback_time = (
+                        fb_ts
+                        if state.last_feedback_time is None
+                        else max(state.last_feedback_time, fb_ts)
+                    )
                 state.trust_blocked = True
                 state.latest_signals["history_error"] = clamp01(
                     sum(state.error_history) / len(state.error_history)

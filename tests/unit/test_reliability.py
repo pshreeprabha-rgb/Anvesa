@@ -387,3 +387,47 @@ def test_tune_reliability_validation_and_config_normalization(
     )
     with pytest.raises(ValueError, match="at least 11"):
         tune_main()
+
+def _get_node_metric_state(tracker: ReliabilityTracker, node_id: str, metric: str):
+    for attr_val in vars(tracker).values():
+        if isinstance(attr_val, dict) and node_id in attr_val:
+            return attr_val[node_id][metric]
+    raise AssertionError(f"State for {node_id}/{metric} not found")
+def test_feedback_preserves_zero_timestamp() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_execution_feedback(
+        {
+            "task_id": "t-zero",
+            "node_id": "node-a",
+            "timestamp": 0,
+            "success": True,
+            "actual": {"latency_ms": 10.0},
+            "predicted": {"latency_ms": 10.0},
+        }
+    )
+    state = _get_node_metric_state(tracker, "node-a", "latency")
+    assert state.last_feedback_time == 0.0
+def test_feedback_timestamp_is_monotonic_out_of_order() -> None:
+    tracker = ReliabilityTracker()
+    tracker.process_execution_feedback(
+        {
+            "task_id": "t-late",
+            "node_id": "node-a",
+            "timestamp": 100.0,
+            "success": True,
+            "actual": {"latency_ms": 10.0},
+            "predicted": {"latency_ms": 10.0},
+        }
+    )
+    tracker.process_execution_feedback(
+        {
+            "task_id": "t-early",
+            "node_id": "node-a",
+            "timestamp": 15.0,
+            "success": True,
+            "actual": {"latency_ms": 10.0},
+            "predicted": {"latency_ms": 10.0},
+        }
+    )
+    state = _get_node_metric_state(tracker, "node-a", "latency")
+    assert state.last_feedback_time == 100.0
