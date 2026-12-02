@@ -143,7 +143,7 @@ def list_runs(results_dir: str | Path) -> list[RunInfo]:
     summary_at_root = (base_path / "summary.csv").is_file()
     if summary_at_root:
         mtime = (base_path / "summary.csv").stat().st_mtime
-        fmt_time = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+        fmt_time = datetime.datetime.fromtimestamp(mtime, tz=datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         runs.append(
             RunInfo(
                 run_id=base_path.name,
@@ -169,7 +169,7 @@ def list_runs(results_dir: str | Path) -> list[RunInfo]:
                     mtime = ref_file.stat().st_mtime
                 except OSError:
                     mtime = item.stat().st_mtime
-                fmt_time = datetime.datetime.fromtimestamp(mtime).strftime(
+                fmt_time = datetime.datetime.fromtimestamp(mtime, tz=datetime.timezone.utc).strftime(
                     "%Y-%m-%d %H:%M:%S"
                 )
                 runs.append(
@@ -240,7 +240,7 @@ def _load_run_from_disk(run_path: Path) -> RunData:
         run_id=run_path.name,
         path=run_path,
         modified_time=mtime,
-        formatted_time=datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        formatted_time=datetime.datetime.fromtimestamp(mtime, tz=datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
         has_summary=True,
         has_tasks=tasks_df is not None,
         has_config=experiment_config is not None,
