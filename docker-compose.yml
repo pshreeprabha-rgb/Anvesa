@@ -61,8 +61,8 @@
       WORK_ITERATIONS: "25"
       BASE_BW_MBPS: "220.0"
       BASE_NET_LATENCY_MS: "4.0"
-      FAULT_LIE: "true"
-      FAULT_OVERLOAD: "true"
+      FAULT_LIE: "false"
+      FAULT_OVERLOAD: "false"
       FAULT_OVERLOAD_DELAY_MS: "180.0"
     ports:
       - "8003:8003"
