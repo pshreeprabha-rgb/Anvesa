@@ -8,6 +8,7 @@
     environment:
       ARRRO_RUN_DIR: /app/results/live
       ARRRO_POLICY: ${ARRRO_POLICY:-arrro}
+      DATA_DIR: /app/data/photos
     volumes:
       - ./results:/app/results
       - ./data/photos:/app/data/photos:ro
@@ -15,10 +16,13 @@
       - node-a
       - node-b
       - node-c
+      - node-d
   node-a:
     image: arrro-service:latest
     container_name: arrro-node-a
     command: ["uvicorn", "src.orchestrator.node_agent:app", "--host", "0.0.0.0", "--port", "8001"]
+    cpus: 0.5
+    mem_limit: 512m
     environment:
       NODE_ID: node-a
       DATA_DIR: /app/data/photos
@@ -33,12 +37,14 @@
     image: arrro-service:latest
     container_name: arrro-node-b
     command: ["uvicorn", "src.orchestrator.node_agent:app", "--host", "0.0.0.0", "--port", "8002"]
+    cpus: 1.0
+    mem_limit: 768m
     environment:
       NODE_ID: node-b
       DATA_DIR: /app/data/photos
-      WORK_ITERATIONS: "18"
-      BASE_BW_MBPS: "120.0"
-      BASE_NET_LATENCY_MS: "20.0"
+      WORK_ITERATIONS: "16"
+      BASE_BW_MBPS: "140.0"
+      BASE_NET_LATENCY_MS: "18.0"
     ports:
       - "8002:8002"
     volumes:
@@ -47,6 +53,8 @@
     image: arrro-service:latest
     container_name: arrro-node-c
     command: ["uvicorn", "src.orchestrator.node_agent:app", "--host", "0.0.0.0", "--port", "8003"]
+    cpus: 2.0
+    mem_limit: 1024m
     environment:
       NODE_ID: node-c
       DATA_DIR: /app/data/photos
@@ -58,5 +66,21 @@
       FAULT_OVERLOAD_DELAY_MS: "180.0"
     ports:
       - "8003:8003"
+    volumes:
+      - ./data/photos:/app/data/photos:ro
+  node-d:
+    image: arrro-service:latest
+    container_name: arrro-node-d
+    command: ["uvicorn", "src.orchestrator.node_agent:app", "--host", "0.0.0.0", "--port", "8004"]
+    cpus: 1.5
+    mem_limit: 1024m
+    environment:
+      NODE_ID: node-d
+      DATA_DIR: /app/data/photos
+      WORK_ITERATIONS: "12"
+      BASE_BW_MBPS: "190.0"
+      BASE_NET_LATENCY_MS: "11.0"
+    ports:
+      - "8004:8004"
     volumes:
       - ./data/photos:/app/data/photos:ro

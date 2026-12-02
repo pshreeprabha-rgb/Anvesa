@@ -229,6 +229,39 @@ class OrchestratorState:
                 )
         self.node_fault_states[node_id] = curr
         return emitted
+    def reset(
+        self,
+        policy: str | None = None,
+        lambda_param: float | None = None,
+        clear_log: bool = True,
+    ) -> None:
+        """Reset tracker, predictor, caches, and optionally truncate events.jsonl for a fresh run."""
+        if policy is not None:
+            self.policy = policy
+        if lambda_param is not None:
+            self.lambda_param = lambda_param
+        self.tracker = ReliabilityTracker()
+        self.predictor = OnlineLatencyPredictor()
+        self.node_trust_tracker = NodeLevelTrustTracker()
+        self.policy_scheduler = PolicyScheduler(
+            predictor=self.predictor,
+            node_trust_tracker=self.node_trust_tracker,
+        )
+        self.latest_reports.clear()
+        self.latest_estimates.clear()
+        self.node_fault_states.clear()
+        self.task_metadata.clear()
+        if clear_log:
+            self.logger.close()
+            if self.logger.log_path.exists():
+                self.logger.log_path.unlink()
+            self.logger = EventLogger(self.logger.run_dir)
+        self.logger.log_run_meta(
+            policy=self.policy,
+            seed=None,
+            config={"mode": "orchestrator_service", "lambda_param": self.lambda_param},
+            git_sha=get_git_sha(),
+        )
     @staticmethod
     def _compute_report_age_s(reported_at: str, now_epoch_ms: int) -> float:
         try:
@@ -255,6 +288,236 @@ def _resolve_image_file(image_id: str, data_dir: Path) -> Path | None:
                         if data_dir.resolve() in candidate.parents and candidate.is_file():
                             return candidate
     return None
+class FaultScheduleItem(BaseModel):
+    at_seq: int = Field(..., ge=1, description="Trigger fault change before this 1-based task sequence")
+    node_id: str
+    stale: bool = False
+    stale_age_s: float = 45.0
+    lie: bool = False
+    overload: bool = False
+    overload_delay_ms: float = 180.0
+class ExperimentStartRequest(BaseModel):
+    policy: str | None = None
+    lambda_param: float = 2.0
+    count: int = Field(default=40, ge=1, le=1000)
+    interval_s: float = Field(default=0.5, ge=0.0, le=60.0)
+    seed: int = 42
+    node_urls: dict[str, str] = Field(
+        default_factory=lambda: {
+            "node-a": "http://node-a:8001",
+            "node-b": "http://node-b:8002",
+            "node-c": "http://node-c:8003",
+            "node-d": "http://node-d:8004",
+        }
+    )
+    fault_schedule: list[FaultScheduleItem] = Field(default_factory=list)
+    reset_before_start: bool = True
+class ExperimentController:
+    """Manages background conveyor belt execution with start/pause/resume/reset lifecycle."""
+    def __init__(self, orch: OrchestratorState) -> None:
+        self.orch = orch
+        self.status: str = "idle"  # idle | running | paused | completed | error
+        self.total_tasks: int = 0
+        self.completed_tasks: int = 0
+        self.passed_tasks: int = 0
+        self.failed_tasks: int = 0
+        self.last_error: str | None = None
+        self._pause_event = asyncio.Event()
+        self._pause_event.set()
+        self._task: asyncio.Task[None] | None = None
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "policy": self.orch.policy,
+            "lambda_param": self.orch.lambda_param,
+            "total_tasks": self.total_tasks,
+            "completed_tasks": self.completed_tasks,
+            "passed_tasks": self.passed_tasks,
+            "failed_tasks": self.failed_tasks,
+            "last_error": self.last_error,
+        }
+    async def start(self, req: ExperimentStartRequest) -> dict[str, Any]:
+        if self.status in ("running", "paused") and self._task and not self._task.done():
+            raise HTTPException(
+                status_code=409,
+                detail=f"Experiment already {self.status}; call /experiment/reset first.",
+            )
+        if req.reset_before_start:
+            self.orch.reset(
+                policy=req.policy or self.orch.policy,
+                lambda_param=req.lambda_param,
+                clear_log=True,
+            )
+        elif req.policy is not None:
+            self.orch.policy = req.policy
+        self.total_tasks = req.count
+        self.completed_tasks = 0
+        self.passed_tasks = 0
+        self.failed_tasks = 0
+        self.last_error = None
+        self.status = "running"
+        self._pause_event.set()
+        self._task = asyncio.create_task(self._run_loop(req))
+        return self.snapshot()
+    def pause(self) -> dict[str, Any]:
+        if self.status != "running":
+            raise HTTPException(status_code=409, detail=f"Cannot pause from state '{self.status}'.")
+        self._pause_event.clear()
+        self.status = "paused"
+        return self.snapshot()
+    def resume(self) -> dict[str, Any]:
+        if self.status != "paused":
+            raise HTTPException(status_code=409, detail=f"Cannot resume from state '{self.status}'.")
+        self.status = "running"
+        self._pause_event.set()
+        return self.snapshot()
+    async def reset(self, policy: str | None = None) -> dict[str, Any]:
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        self._task = None
+        self._pause_event.set()
+        self.orch.reset(policy=policy, clear_log=True)
+        self.status = "idle"
+        self.total_tasks = 0
+        self.completed_tasks = 0
+        self.passed_tasks = 0
+        self.failed_tasks = 0
+        self.last_error = None
+        return self.snapshot()
+    async def _run_loop(self, req: ExperimentStartRequest) -> None:
+        from scripts.run_belt import build_trace_from_manifest, load_manifest
+        try:
+            data_dir = Path(os.getenv("DATA_DIR", "data/photos"))
+            rows = load_manifest(data_dir / "manifest.csv")
+            trace = build_trace_from_manifest(
+                rows, count=req.count, interval_s=req.interval_s, seed=req.seed
+            )
+            schedule_by_seq: dict[int, list[FaultScheduleItem]] = {}
+            for item in req.fault_schedule:
+                schedule_by_seq.setdefault(item.at_seq, []).append(item)
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for item in trace:
+                    await self._pause_event.wait()
+                    seq = int(item["seq"])
+                    for f_item in schedule_by_seq.get(seq, []):
+                        base = req.node_urls.get(f_item.node_id)
+                        if base:
+                            resp = await client.post(
+                                f"{base.rstrip('/')}/faults",
+                                json={
+                                    "stale": f_item.stale,
+                                    "stale_age_s": f_item.stale_age_s,
+                                    "lie": f_item.lie,
+                                    "overload": f_item.overload,
+                                    "overload_delay_ms": f_item.overload_delay_ms,
+                                },
+                            )
+                            resp.raise_for_status()
+                            self.orch.record_fault_transition(f_item.node_id, resp.json())
+                    if seq > 1 and req.interval_s > 0:
+                        await asyncio.sleep(req.interval_s)
+                        await self._pause_event.wait()
+                    arrival_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                    task_obj = Task(
+                        task_id=item["task_id"],
+                        task_type="image_inspection",
+                        arrival_time=arrival_iso,
+                        requirements=TaskRequirements(**item["requirements"]),
+                        weights=TaskWeights(**item["weights"]),
+                        image_path=item["image_path"],
+                        true_label=item.get("label", "good"),
+                    )
+                    outcome = await _execute_single_dispatch(
+                        client=client,
+                        orch=self.orch,
+                        task=task_obj,
+                        node_urls=req.node_urls,
+                        lambda_param=req.lambda_param,
+                        thumbnail_ref=item["image_path"],
+                    )
+                    self.completed_tasks += 1
+                    if outcome["result"]["success"]:
+                        self.passed_tasks += 1
+                    else:
+                        self.failed_tasks += 1
+            self.status = "completed"
+        except asyncio.CancelledError:
+            raise
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+            self.last_error = str(exc)
+            self.status = "error"
+async def _execute_single_dispatch(
+    *,
+    client: httpx.AsyncClient,
+    orch: OrchestratorState,
+    task: Task,
+    node_urls: dict[str, str],
+    lambda_param: float,
+    thumbnail_ref: str | None = None,
+) -> dict[str, Any]:
+    t0_ms = now_ms()
+    orch.node_urls.update({k: v.rstrip("/") for k, v in node_urls.items()})
+    for node_id, base_url in node_urls.items():
+        resp = await client.get(f"{base_url.rstrip('/')}/report")
+        resp.raise_for_status()
+        report = ResourceReport.model_validate(resp.json())
+        if report.node_id != node_id:
+            report = report.model_copy(update={"node_id": node_id})
+        orch.ingest_report(report)
+    try:
+        decision = orch.schedule_task(
+            task,
+            lambda_param=lambda_param,
+            thumbnail_ref=thumbnail_ref,
+            release_ms=t0_ms,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for node_id, base_url in node_urls.items():
+        try:
+            insp_resp = await client.get(f"{base_url.rstrip('/')}/inspect")
+            if insp_resp.status_code == 200:
+                gt = insp_resp.json()
+                claimed = orch.latest_reports.get(node_id)
+                orch.logger.log_ground_truth_observed(
+                    node_id=node_id,
+                    real_cpu_pct=float(gt["real_cpu_pct"]),
+                    real_ram_pct=float(gt["real_ram_pct"]),
+                    real_bandwidth_mbps=float(gt["real_bandwidth_mbps"]),
+                    real_latency_ms=float(gt["real_latency_ms"]),
+                    claimed_cpu_pct=claimed.resources.cpu_pct if claimed else None,
+                    claimed_ram_pct=claimed.resources.ram_pct if claimed else None,
+                    claimed_latency_ms=claimed.resources.latency_ms if claimed else None,
+                    active_faults=gt.get("active_faults", []),
+                )
+        except httpx.HTTPError:
+            pass
+    target_url = node_urls[decision.selected_node].rstrip("/")
+    start_ms = now_ms()
+    exec_resp = await client.post(
+        f"{target_url}/run-task",
+        json=task.model_dump(mode="json"),
+    )
+    exec_resp.raise_for_status()
+    finish_ms = now_ms()
+    exec_result = ExecutionResult.model_validate(exec_resp.json())
+    trust_map = orch.ingest_result(
+        exec_result,
+        start_ms=start_ms,
+        finish_ms=finish_ms,
+        image_path=task.image_path,
+        true_label=task.true_label,
+    )
+    return {
+        "decision": decision.model_dump(by_alias=True),
+        "result": exec_result.model_dump(),
+        "updated_trust": trust_map,
+        "end_to_end_ms": finish_ms - t0_ms,
+    }
 def create_app(state: OrchestratorState | None = None) -> FastAPI:
     """Create and configure the Orchestrator FastAPI application."""
     app = FastAPI(title="ARRRO Orchestrator", version="0.2.0")
@@ -269,6 +532,22 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
         run_dir=os.getenv("ARRRO_RUN_DIR", "results/live"),
         policy=os.getenv("ARRRO_POLICY", "arrro"),
     )
+    app.state.experiment = ExperimentController(app.state.orch)
+    @app.get("/experiment/status")
+    def experiment_status() -> dict[str, Any]:
+        return app.state.experiment.snapshot()
+    @app.post("/experiment/start")
+    async def experiment_start(req: ExperimentStartRequest) -> dict[str, Any]:
+        return await app.state.experiment.start(req)
+    @app.post("/experiment/pause")
+    def experiment_pause() -> dict[str, Any]:
+        return app.state.experiment.pause()
+    @app.post("/experiment/resume")
+    def experiment_resume() -> dict[str, Any]:
+        return app.state.experiment.resume()
+    @app.post("/experiment/reset")
+    async def experiment_reset(policy: str | None = None) -> dict[str, Any]:
+        return await app.state.experiment.reset(policy=policy)
     @app.get("/health")
     def health() -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch
@@ -410,69 +689,14 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
     async def dispatch_task(req: DispatchRequest) -> dict[str, Any]:
         """Poll node /report, schedule task, log inspector ground truth, run task, and log feedback."""
         orch: OrchestratorState = app.state.orch
-        t0_ms = now_ms()
-        orch.node_urls.update({k: v.rstrip("/") for k, v in req.node_urls.items()})
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # 1. Poll ONLY claimed /report endpoints before scheduling
-            for node_id, base_url in req.node_urls.items():
-                resp = await client.get(f"{base_url.rstrip('/')}/report")
-                resp.raise_for_status()
-                report = ResourceReport.model_validate(resp.json())
-                if report.node_id != node_id:
-                    report = report.model_copy(update={"node_id": node_id})
-                orch.ingest_report(report)
-            # 2. Schedule strictly from claimed reports & reliability estimates
-            try:
-                decision = orch.schedule_task(
-                    req.task,
-                    lambda_param=req.lambda_param,
-                    thumbnail_ref=req.thumbnail_ref,
-                    release_ms=t0_ms,
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            # 3. Poll /inspect AFTER placement decision for inspector-only ground truth
-            for node_id, base_url in req.node_urls.items():
-                try:
-                    insp_resp = await client.get(f"{base_url.rstrip('/')}/inspect")
-                    if insp_resp.status_code == 200:
-                        gt = insp_resp.json()
-                        claimed = orch.latest_reports.get(node_id)
-                        orch.logger.log_ground_truth_observed(
-                            node_id=node_id,
-                            real_cpu_pct=float(gt["real_cpu_pct"]),
-                            real_ram_pct=float(gt["real_ram_pct"]),
-                            real_bandwidth_mbps=float(gt["real_bandwidth_mbps"]),
-                            real_latency_ms=float(gt["real_latency_ms"]),
-                            claimed_cpu_pct=claimed.resources.cpu_pct if claimed else None,
-                            claimed_ram_pct=claimed.resources.ram_pct if claimed else None,
-                            claimed_latency_ms=claimed.resources.latency_ms if claimed else None,
-                            active_faults=gt.get("active_faults", []),
-                        )
-                except httpx.HTTPError:
-                    pass
-            # 4. Execute task on selected node
-            target_url = req.node_urls[decision.selected_node].rstrip("/")
-            start_ms = now_ms()
-            exec_resp = await client.post(
-                f"{target_url}/run-task",
-                json=req.task.model_dump(mode="json"),
+            return await _execute_single_dispatch(
+                client=client,
+                orch=orch,
+                task=req.task,
+                node_urls=req.node_urls,
+                lambda_param=req.lambda_param,
+                thumbnail_ref=req.thumbnail_ref,
             )
-            exec_resp.raise_for_status()
-            finish_ms = now_ms()
-            exec_result = ExecutionResult.model_validate(exec_resp.json())
-            trust_map = orch.ingest_result(
-                exec_result,
-                start_ms=start_ms,
-                finish_ms=finish_ms,
-                image_path=req.task.image_path,
-                true_label=req.task.true_label,
-            )
-        return {
-            "decision": decision.model_dump(by_alias=True),
-            "result": exec_result.model_dump(),
-            "updated_trust": trust_map,
-            "end_to_end_ms": finish_ms - t0_ms,
-        }
     return app
 app = create_app()
