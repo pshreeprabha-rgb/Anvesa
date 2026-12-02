@@ -1,0 +1,242 @@
+﻿"""Structured JSONL event logger aligned with src/common/schemas.py."""
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from typing_extensions import Self
+
+from src.common.schemas import (
+    ExecutionResult,
+    PlacementDecision,
+    ReliabilityEstimate,
+    ResourceReport,
+)
+
+
+def now_ms() -> int:
+    """Return current UTC epoch time in milliseconds."""
+    return int(time.time() * 1000)
+def ms_to_tracker_iso(timestamp_ms: int) -> str:
+    """Round millisecond epoch time to a whole-second ISO-8601 string for the tracker."""
+    whole_seconds = round(timestamp_ms / 1000)
+    return datetime.fromtimestamp(whole_seconds, tz=timezone.utc).isoformat()
+def get_git_sha() -> str:
+    """Return short current git commit SHA, or 'unknown' if unavailable."""
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        return out.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+class EventLogger:
+    """Append-only writer for results/<run>/events.jsonl."""
+    def __init__(self, run_dir: str | Path) -> None:
+        self.run_dir = Path(run_dir)
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.log_path = self.run_dir / "events.jsonl"
+        self._file = self.log_path.open("a", encoding="utf-8")
+    def _write(
+        self,
+        event: str,
+        payload: dict[str, Any],
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        record: dict[str, Any] = {
+            "ts_ms": ts_ms if ts_ms is not None else now_ms(),
+            "event": event,
+            **payload,
+        }
+        self._file.write(json.dumps(record, default=str) + "\n")
+        self._file.flush()
+        return record
+    def log_run_meta(
+        self,
+        *,
+        policy: str,
+        seed: int | None,
+        config: dict[str, Any],
+        git_sha: str | None = None,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._write(
+            "run_meta",
+            {
+                "policy": policy,
+                "seed": seed,
+                "config": config,
+                "git_sha": git_sha or get_git_sha(),
+            },
+            ts_ms=ts_ms,
+        )
+    def log_part_released(
+        self,
+        *,
+        photo_id: str,
+        thumbnail_ref: str | None,
+        deadline_ms: int,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._write(
+            "part_released",
+            {
+                "photo_id": photo_id,
+                "thumbnail_ref": thumbnail_ref,
+                "deadline_ms": deadline_ms,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_report_received(
+        self,
+        report: ResourceReport,
+        *,
+        report_age_s: float,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        m = report.resources
+        return self._write(
+            "report_received",
+            {
+                "node_id": report.node_id,
+                "sequence": report.sequence,
+                "cpu_pct": m.cpu_pct,
+                "ram_pct": m.ram_pct,
+                "bandwidth_mbps": m.bandwidth_mbps,
+                "latency_ms": m.latency_ms,
+                "queue_length": m.queue_length,
+                "report_age_s": report_age_s,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_reliability_updated(
+        self,
+        estimate: ReliabilityEstimate,
+        *,
+        ts_ms: int | None = None,
+    ) -> list[dict[str, Any]]:
+        records: list[dict[str, Any]] = []
+        for resource, score in estimate.resources.items():
+            records.append(
+                self._write(
+                    "reliability_updated",
+                    {
+                        "node_id": estimate.node_id,
+                        "resource": resource,
+                        "reliability": score.reliability,
+                        "uncertainty": score.uncertainty,
+                    },
+                    ts_ms=ts_ms,
+                )
+            )
+        return records
+    def log_placement_decided(
+        self,
+        decision: PlacementDecision,
+        *,
+        candidate_breakdown: list[dict[str, Any]] | None = None,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Log placement decision with per-candidate expected time, risk, objective, and lambda."""
+        candidates = candidate_breakdown or [
+            {"node_id": c.node_id, "objective": c.objective}
+            for c in decision.ranked_candidates
+        ]
+        return self._write(
+            "placement_decided",
+            {
+                "photo_id": decision.task_id,
+                "chosen_node": decision.selected_node,
+                "candidates": candidates,
+                "performance_cost": decision.performance_cost,
+                "decision_risk": decision.decision_risk,
+                "objective": decision.objective,
+                "lambda": decision.lambda_param,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_execution_finished(
+        self,
+        result: ExecutionResult,
+        *,
+        start_ms: int,
+        finish_ms: int,
+        verdict: str | None = None,
+        blur_score: float | None = None,
+        scratch_score: float | None = None,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        resolved_verdict = verdict or ("pass" if result.success else "fail")
+        return self._write(
+            "execution_finished",
+            {
+                "photo_id": result.task_id,
+                "node_id": result.node_id,
+                "start_ms": start_ms,
+                "finish_ms": finish_ms,
+                "success": result.success,
+                "verdict": resolved_verdict,
+                "blur_score": blur_score,
+                "scratch_score": scratch_score,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_feedback_applied(
+        self,
+        *,
+        photo_id: str,
+        node_id: str,
+        predicted_time_ms: float,
+        actual_time_ms: float,
+        updated_trust: float | dict[str, float],
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._write(
+            "feedback_applied",
+            {
+                "photo_id": photo_id,
+                "node_id": node_id,
+                "predicted_time_ms": predicted_time_ms,
+                "actual_time_ms": actual_time_ms,
+                "error_ms": actual_time_ms - predicted_time_ms,
+                "updated_trust": updated_trust,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_fault_injected(
+        self,
+        *,
+        node_id: str,
+        fault_type: str,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._write(
+            "fault_injected",
+            {"node_id": node_id, "fault_type": fault_type},
+            ts_ms=ts_ms,
+        )
+    def log_fault_cleared(
+        self,
+        *,
+        node_id: str,
+        fault_type: str,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._write(
+            "fault_cleared",
+            {"node_id": node_id, "fault_type": fault_type},
+            ts_ms=ts_ms,
+        )
+    def close(self) -> None:
+        if not self._file.closed:
+            self._file.close()
+    def __enter__(self) -> Self:
+        return self
+    def __exit__(self, *_: object) -> None:
+        self.close()

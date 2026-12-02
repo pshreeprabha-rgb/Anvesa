@@ -1,0 +1,43 @@
+services:
+  orchestrator:
+    build: .
+    image: arrro-service:latest
+    container_name: arrro-orchestrator
+    ports:
+      - "8000:8000"
+    environment:
+      ARRRO_RUN_DIR: /app/results/live
+      ARRRO_POLICY: arrro
+    volumes:
+      - ./results:/app/results
+    depends_on:
+      - node-a
+      - node-b
+  node-a:
+    image: arrro-service:latest
+    container_name: arrro-node-a
+    command: ["uvicorn", "src.orchestrator.stub_node:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      NODE_ID: node-a
+      BASE_CPU_PCT: "15.0"
+      BASE_RAM_PCT: "25.0"
+      BASE_BW_MBPS: "180.0"
+      BASE_LATENCY_MS: "10.0"
+    expose:
+      - "8001"
+    depends_on:
+      - orchestrator
+  node-b:
+    image: arrro-service:latest
+    container_name: arrro-node-b
+    command: ["uvicorn", "src.orchestrator.stub_node:app", "--host", "0.0.0.0", "--port", "8002"]
+    environment:
+      NODE_ID: node-b
+      BASE_CPU_PCT: "65.0"
+      BASE_RAM_PCT: "70.0"
+      BASE_BW_MBPS: "90.0"
+      BASE_LATENCY_MS: "40.0"
+    expose:
+      - "8002"
+    depends_on:
+      - orchestrator
