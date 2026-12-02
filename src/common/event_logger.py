@@ -82,17 +82,26 @@ class EventLogger:
         photo_id: str,
         thumbnail_ref: str | None,
         deadline_ms: int,
+        duration_ms: int | None = None,
+        arrival_ms: int | None = None,
+        image_path: str | None = None,
+        true_label: str | None = None,
         ts_ms: int | None = None,
     ) -> dict[str, Any]:
-        return self._write(
-            "part_released",
-            {
-                "photo_id": photo_id,
-                "thumbnail_ref": thumbnail_ref,
-                "deadline_ms": deadline_ms,
-            },
-            ts_ms=ts_ms,
-        )
+        resolved_ts = ts_ms if ts_ms is not None else now_ms()
+        payload: dict[str, Any] = {
+            "photo_id": photo_id,
+            "thumbnail_ref": thumbnail_ref or image_path,
+            "deadline_ms": deadline_ms,
+            "arrival_ms": arrival_ms if arrival_ms is not None else resolved_ts,
+        }
+        if duration_ms is not None:
+            payload["duration_ms"] = duration_ms
+        if image_path is not None:
+            payload["image_path"] = image_path
+        if true_label is not None:
+            payload["true_label"] = true_label
+        return self._write("part_released", payload, ts_ms=resolved_ts)
     def log_report_received(
         self,
         report: ResourceReport,
@@ -112,6 +121,37 @@ class EventLogger:
                 "latency_ms": m.latency_ms,
                 "queue_length": m.queue_length,
                 "report_age_s": report_age_s,
+            },
+            ts_ms=ts_ms,
+        )
+    def log_ground_truth_observed(
+        self,
+        *,
+        node_id: str,
+        real_cpu_pct: float,
+        real_ram_pct: float,
+        real_bandwidth_mbps: float,
+        real_latency_ms: float,
+        claimed_cpu_pct: float | None = None,
+        claimed_ram_pct: float | None = None,
+        claimed_latency_ms: float | None = None,
+        active_faults: list[str] | None = None,
+        ts_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspector-only ground-truth event; never exposed to the scheduler."""
+        return self._write(
+            "ground_truth_observed",
+            {
+                "inspector_only": True,
+                "node_id": node_id,
+                "real_cpu_pct": real_cpu_pct,
+                "real_ram_pct": real_ram_pct,
+                "real_bandwidth_mbps": real_bandwidth_mbps,
+                "real_latency_ms": real_latency_ms,
+                "claimed_cpu_pct": claimed_cpu_pct,
+                "claimed_ram_pct": claimed_ram_pct,
+                "claimed_latency_ms": claimed_latency_ms,
+                "active_faults": active_faults or [],
             },
             ts_ms=ts_ms,
         )
@@ -161,7 +201,6 @@ class EventLogger:
                 if c.decision_risk is not None:
                     entry["risk"] = round(c.decision_risk, 4)
                 candidates.append(entry)
-
         payload: dict[str, Any] = {
             "timestamp": decision.decision_timestamp,
             "photo_id": decision.task_id,
@@ -186,23 +225,54 @@ class EventLogger:
         verdict: str | None = None,
         blur_score: float | None = None,
         scratch_score: float | None = None,
+        defective_pred: bool | None = None,
+        anomaly_score: float | None = None,
+        true_label: str | None = None,
+        prediction_correct: bool | None = None,
+        image_path: str | None = None,
         ts_ms: int | None = None,
     ) -> dict[str, Any]:
         resolved_verdict = verdict or ("pass" if result.success else "fail")
-        return self._write(
-            "execution_finished",
-            {
-                "photo_id": result.task_id,
-                "node_id": result.node_id,
-                "start_ms": start_ms,
-                "finish_ms": finish_ms,
-                "success": result.success,
-                "verdict": resolved_verdict,
-                "blur_score": blur_score,
-                "scratch_score": scratch_score,
-            },
-            ts_ms=ts_ms,
+        resolved_blur = (
+            blur_score if blur_score is not None else result.actual.get("sharpness")
         )
+        resolved_anomaly = (
+            anomaly_score
+            if anomaly_score is not None
+            else result.actual.get("anomaly_score")
+        )
+        resolved_scratch = (
+            scratch_score if scratch_score is not None else resolved_anomaly
+        )
+        raw_defective = result.actual.get("defective_pred")
+        resolved_defective = (
+            defective_pred
+            if defective_pred is not None
+            else (bool(raw_defective >= 0.5) if raw_defective is not None else None)
+        )
+        resolved_correct = prediction_correct
+        if resolved_correct is None and true_label is not None and resolved_defective is not None:
+            actual_defective = true_label.strip().lower() != "good"
+            resolved_correct = resolved_defective == actual_defective
+        payload: dict[str, Any] = {
+            "photo_id": result.task_id,
+            "node_id": result.node_id,
+            "start_ms": start_ms,
+            "finish_ms": finish_ms,
+            "success": result.success,
+            "verdict": resolved_verdict,
+            "blur_score": resolved_blur,
+            "scratch_score": resolved_scratch,
+            "anomaly_score": resolved_anomaly,
+            "defective_pred": resolved_defective,
+        }
+        if true_label is not None:
+            payload["true_label"] = true_label
+        if resolved_correct is not None:
+            payload["prediction_correct"] = resolved_correct
+        if image_path is not None:
+            payload["image_path"] = image_path
+        return self._write("execution_finished", payload, ts_ms=ts_ms)
     def log_feedback_applied(
         self,
         *,

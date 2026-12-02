@@ -16,11 +16,13 @@ DEFAULT_NODE_URLS = {
     "node-a": "http://localhost:8001",
     "node-b": "http://localhost:8002",
     "node-c": "http://localhost:8003",
+    "node-d": "http://localhost:8004",
 }
 DOCKER_NODE_URLS = {
     "node-a": "http://node-a:8001",
     "node-b": "http://node-b:8002",
     "node-c": "http://node-c:8003",
+    "node-d": "http://node-d:8004",
 }
 def load_manifest(manifest_path: Path) -> list[dict[str, str]]:
     """Load image rows from MVTec AD manifest CSV."""
@@ -99,6 +101,7 @@ def run_belt(
                     "requirements": item["requirements"],
                     "weights": item["weights"],
                     "image_path": item["image_path"],
+                    "true_label": item.get("label", "good"),
                 },
                 "node_urls": node_urls,
                 "lambda_param": lambda_param,
