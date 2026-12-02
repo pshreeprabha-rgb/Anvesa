@@ -1,0 +1,107 @@
+{
+  "threshold": 0.05,
+  "balanced_accuracy": 0.5,
+  "sample_count": 20,
+  "scores": [
+    {
+      "path": "good/good_000.png",
+      "anomaly_score": 0.0431,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_001.png",
+      "anomaly_score": 0.0366,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_002.png",
+      "anomaly_score": 0.0423,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_003.png",
+      "anomaly_score": 0.0344,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_004.png",
+      "anomaly_score": 0.0371,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_005.png",
+      "anomaly_score": 0.0411,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_006.png",
+      "anomaly_score": 0.0405,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_007.png",
+      "anomaly_score": 0.0334,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_008.png",
+      "anomaly_score": 0.0337,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_009.png",
+      "anomaly_score": 0.0381,
+      "is_defective": false
+    },
+    {
+      "path": "defect/broken_large_000.png",
+      "anomaly_score": 0.0336,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_001.png",
+      "anomaly_score": 0.0365,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_002.png",
+      "anomaly_score": 0.0357,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_000.png",
+      "anomaly_score": 0.034,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_001.png",
+      "anomaly_score": 0.0419,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_002.png",
+      "anomaly_score": 0.0396,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_000.png",
+      "anomaly_score": 0.0363,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_001.png",
+      "anomaly_score": 0.0366,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_002.png",
+      "anomaly_score": 0.038,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_003.png",
+      "anomaly_score": 0.0378,
+      "is_defective": true
+    }
+  ]
+}

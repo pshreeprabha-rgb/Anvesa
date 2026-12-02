@@ -312,3 +312,109 @@ def extract_verdict_metrics(
         "node_count": node_count,
         "lambda_param": lambda_param,
     }
+
+_T_CRIT_95: dict[int, float] = {
+    1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571,
+    6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+    11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131,
+    16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086,
+    25: 2.060, 30: 2.042,
+}
+def _t_critical_95(df: int) -> float:
+    if df <= 0:
+        return 1.96
+    if df in _T_CRIT_95:
+        return _T_CRIT_95[df]
+    for k in sorted(_T_CRIT_95.keys(), reverse=True):
+        if df >= k:
+            return _T_CRIT_95[k]
+    return 1.96
+def compute_paired_ci_verdict(
+    summary_df: pd.DataFrame,
+    metric: str = "completion_rate",
+    unreliability: float | None = None,
+) -> dict[str, Any]:
+    """Compute a 95% confidence interval for (ARRRO - Greedy) across per-seed rows.
+    Returns within_noise=None when fewer than 2 paired seeds exist so the UI
+    only displays a statistical badge when backed by multi-seed CI numbers.
+    """
+    empty_res: dict[str, Any] = {
+        "available": False,
+        "within_noise": None,
+        "metric": metric,
+        "n_seeds": 0,
+        "arrro_mean": None,
+        "greedy_mean": None,
+        "mean_diff": None,
+        "std_diff": None,
+        "ci_95_low": None,
+        "ci_95_high": None,
+        "verdict_text": "Insufficient multi-seed data for statistical verdict.",
+    }
+    if summary_df.empty or metric not in summary_df.columns or "policy" not in summary_df.columns:
+        return empty_res
+    df = summary_df.copy()
+    if unreliability is not None and "unreliability_level" in df.columns:
+        sub = df[
+            df["unreliability_level"].apply(
+                lambda x: math.isclose(float(x), float(unreliability), abs_tol=1e-5)
+            )
+        ]
+        if not sub.empty:
+            df = sub
+    df["norm_policy"] = df["policy"].astype(str).str.strip().str.lower()
+    df[metric] = pd.to_numeric(df[metric], errors="coerce")
+    df = df.dropna(subset=[metric])
+    arrro_df = df[df["norm_policy"].isin(["arrro", "vector", "arrro_full"])]
+    greedy_df = df[df["norm_policy"].isin(["greedy", "baseline", "resource_only"])]
+    if arrro_df.empty or greedy_df.empty:
+        return empty_res
+    if "seed" in df.columns:
+        a_by_seed = arrro_df.groupby("seed")[metric].mean()
+        g_by_seed = greedy_df.groupby("seed")[metric].mean()
+        common_seeds = a_by_seed.index.intersection(g_by_seed.index)
+        n = len(common_seeds)
+        if n < 2:
+            return empty_res
+        diffs = (a_by_seed.loc[common_seeds] - g_by_seed.loc[common_seeds]).astype(float)
+        arrro_mean = float(a_by_seed.loc[common_seeds].mean())
+        greedy_mean = float(g_by_seed.loc[common_seeds].mean())
+    else:
+        n = min(len(arrro_df), len(greedy_df))
+        if n < 2:
+            return empty_res
+        diffs = pd.Series(
+            arrro_df[metric].iloc[:n].to_numpy() - greedy_df[metric].iloc[:n].to_numpy()
+        )
+        arrro_mean = float(arrro_df[metric].iloc[:n].mean())
+        greedy_mean = float(greedy_df[metric].iloc[:n].mean())
+    mean_diff = float(diffs.mean())
+    std_diff = float(diffs.std(ddof=1))
+    if math.isnan(std_diff):
+        std_diff = 0.0
+    se = std_diff / math.sqrt(n)
+    margin = _t_critical_95(n - 1) * se
+    ci_low = mean_diff - margin
+    ci_high = mean_diff + margin
+    is_within_noise = bool(ci_low <= 0.0 <= ci_high)
+    if is_within_noise:
+        verdict = f"Within noise (95% CI [{ci_low:+.2f}, {ci_high:+.2f}] across {n} seeds)."
+    else:
+        direction = "outperforms" if mean_diff > 0 else "trails"
+        verdict = (
+            f"Statistically significant: ARRRO {direction} Greedy by {mean_diff:+.2f} "
+            f"(95% CI [{ci_low:+.2f}, {ci_high:+.2f}] across {n} seeds)."
+        )
+    return {
+        "available": True,
+        "within_noise": is_within_noise,
+        "metric": metric,
+        "n_seeds": n,
+        "arrro_mean": round(arrro_mean, 2),
+        "greedy_mean": round(greedy_mean, 2),
+        "mean_diff": round(mean_diff, 2),
+        "std_diff": round(std_diff, 2),
+        "ci_95_low": round(ci_low, 2),
+        "ci_95_high": round(ci_high, 2),
+        "verdict_text": verdict,
+    }

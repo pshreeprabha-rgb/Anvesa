@@ -229,11 +229,57 @@ class OrchestratorState:
                 )
         self.node_fault_states[node_id] = curr
         return emitted
+    def get_nodes_status(self) -> list[dict[str, Any]]:
+        """Return per-node trust, uncertainty, claimed metrics, and active faults."""
+        node_ids = sorted(
+            set(self.latest_reports.keys())
+            | set(self.latest_estimates.keys())
+            | set(self.node_urls.keys())
+        )
+        rows: list[dict[str, Any]] = []
+        for nid in node_ids:
+            rep = self.latest_reports.get(nid)
+            est = self.latest_estimates.get(nid)
+            faults_map = self.node_fault_states.get(
+                nid, {"stale": False, "lie": False, "overload": False}
+            )
+            active_faults = [k for k, v in faults_map.items() if v]
+            trust_by_res: dict[str, float] = {}
+            unc_by_res: dict[str, float] = {}
+            if est is not None:
+                for res_name, score in est.resources.items():
+                    trust_by_res[res_name] = round(float(score.reliability), 4)
+                    unc_by_res[res_name] = round(float(score.uncertainty), 4)
+            mean_trust = (
+                round(sum(trust_by_res.values()) / len(trust_by_res), 4)
+                if trust_by_res
+                else 0.5
+            )
+            mean_unc = (
+                round(sum(unc_by_res.values()) / len(unc_by_res), 4)
+                if unc_by_res
+                else 1.0
+            )
+            rows.append(
+                {
+                    "node_id": nid,
+                    "node_url": self.node_urls.get(nid),
+                    "mean_trust": mean_trust,
+                    "mean_uncertainty": mean_unc,
+                    "trust": trust_by_res,
+                    "uncertainty": unc_by_res,
+                    "active_faults": active_faults,
+                    "claimed": rep.resources.model_dump() if rep is not None else None,
+                    "sequence": rep.sequence if rep is not None else None,
+                }
+            )
+        return rows
     def reset(
         self,
         policy: str | None = None,
         lambda_param: float | None = None,
         clear_log: bool = True,
+        run_dir: str | Path | None = None,
     ) -> None:
         """Reset tracker, predictor, caches, and optionally truncate events.jsonl for a fresh run."""
         if policy is not None:
@@ -251,11 +297,13 @@ class OrchestratorState:
         self.latest_estimates.clear()
         self.node_fault_states.clear()
         self.task_metadata.clear()
+        target_dir = Path(run_dir) if run_dir is not None else self.logger.run_dir
         if clear_log:
             self.logger.close()
-            if self.logger.log_path.exists():
-                self.logger.log_path.unlink()
-            self.logger = EventLogger(self.logger.run_dir)
+            target_log = target_dir / "events.jsonl"
+            if target_log.exists():
+                target_log.unlink()
+            self.logger = EventLogger(target_dir)
         self.logger.log_run_meta(
             policy=self.policy,
             seed=None,
@@ -450,6 +498,106 @@ class ExperimentController:
         except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
             self.last_error = str(exc)
             self.status = "error"
+    async def run_comparison(
+        self,
+        *,
+        comparison_id: str,
+        base_dir: Path,
+        count: int,
+        interval_s: float,
+        seed: int,
+        lambda_param: float,
+        node_urls: dict[str, str],
+        fault_schedule: list[FaultScheduleItem],
+        policies: list[str],
+    ) -> dict[str, Any]:
+        """Run greedy and arrro back-to-back on identical seed & fault_schedule."""
+        if self.status in ("running", "paused") and self._task and not self._task.done():
+            raise HTTPException(
+                status_code=409,
+                detail=f"Experiment currently {self.status}; reset before running comparison.",
+            )
+        comp_dir = base_dir / "comparisons" / comparison_id
+        comp_dir.mkdir(parents=True, exist_ok=True)
+        default_run_dir = self.orch.logger.run_dir
+        policy_results: dict[str, Any] = {}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for pol in policies:
+                    for nid, base_url in node_urls.items():
+                        try:
+                            await client.post(
+                                f"{base_url.rstrip('/')}/faults",
+                                json={"stale": False, "lie": False, "overload": False},
+                            )
+                        except httpx.HTTPError:
+                            pass
+                    pol_dir = comp_dir / pol
+                    self.orch.reset(
+                        policy=pol,
+                        lambda_param=lambda_param,
+                        clear_log=True,
+                        run_dir=pol_dir,
+                    )
+                    req = ExperimentStartRequest(
+                        policy=pol,
+                        lambda_param=lambda_param,
+                        count=count,
+                        interval_s=interval_s,
+                        seed=seed,
+                        node_urls=node_urls,
+                        fault_schedule=fault_schedule,
+                        reset_before_start=False,
+                    )
+                    self.total_tasks = count
+                    self.completed_tasks = 0
+                    self.passed_tasks = 0
+                    self.failed_tasks = 0
+                    self.last_error = None
+                    self.status = "running"
+                    self._pause_event.set()
+                    await self._run_loop(req)
+                    latencies: list[float] = []
+                    selections: dict[str, int] = {}
+                    ev_path = pol_dir / "events.jsonl"
+                    if ev_path.exists():
+                        for line in ev_path.read_text(encoding="utf-8").splitlines():
+                            if not line.strip():
+                                continue
+                            rec = json.loads(line)
+                            if rec.get("event") == "placement_decided":
+                                cn = rec.get("chosen_node", "unknown")
+                                selections[cn] = selections.get(cn, 0) + 1
+                            elif rec.get("event") == "feedback_applied":
+                                latencies.append(float(rec.get("actual_time_ms", 0.0)))
+                    avg_lat = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
+                    comp_pct = round((self.passed_tasks / max(1, count)) * 100.0, 2)
+                    policy_results[pol] = {
+                        "policy": pol,
+                        "total_tasks": count,
+                        "passed_tasks": self.passed_tasks,
+                        "failed_tasks": self.failed_tasks,
+                        "completion_rate_pct": comp_pct,
+                        "avg_latency_ms": avg_lat,
+                        "node_selections": selections,
+                        "events_path": str(ev_path),
+                    }
+        finally:
+            self.orch.reset(policy="arrro", clear_log=False, run_dir=default_run_dir)
+            self.status = "idle"
+        summary = {
+            "comparison_id": comparison_id,
+            "seed": seed,
+            "count": count,
+            "interval_s": interval_s,
+            "lambda_param": lambda_param,
+            "fault_schedule": [f.model_dump() for f in fault_schedule],
+            "policies": policy_results,
+        }
+        (comp_dir / "comparison.json").write_text(
+            json.dumps(summary, indent=2), encoding="utf-8"
+        )
+        return summary
 async def _execute_single_dispatch(
     *,
     client: httpx.AsyncClient,
@@ -548,6 +696,80 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
     @app.post("/experiment/reset")
     async def experiment_reset(policy: str | None = None) -> dict[str, Any]:
         return await app.state.experiment.reset(policy=policy)
+    @app.get("/nodes/status")
+    def nodes_status() -> dict[str, Any]:
+        orch: OrchestratorState = app.state.orch
+        return {
+            "policy": orch.policy,
+            "nodes": orch.get_nodes_status(),
+        }
+    @app.post("/experiment/compare")
+    async def experiment_compare(req: ExperimentStartRequest) -> dict[str, Any]:
+        """Run greedy and arrro back-to-back on identical seed & fault_schedule."""
+        comp_id = f"cmp-{now_ms()}"
+        base_dir = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent
+        return await app.state.experiment.run_comparison(
+            comparison_id=comp_id,
+            base_dir=base_dir,
+            count=req.count,
+            interval_s=req.interval_s,
+            seed=req.seed,
+            lambda_param=req.lambda_param,
+            node_urls=req.node_urls,
+            fault_schedule=req.fault_schedule,
+            policies=["greedy", "arrro"],
+        )
+    @app.get("/comparisons")
+    def list_comparisons() -> dict[str, Any]:
+        base_dir = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent / "comparisons"
+        if not base_dir.exists():
+            return {"comparisons": []}
+        items: list[dict[str, Any]] = []
+        for p in sorted(base_dir.glob("*/comparison.json"), reverse=True):
+            items.append(json.loads(p.read_text(encoding="utf-8")))
+        return {"comparisons": items}
+    @app.get("/comparisons/{comparison_id}")
+    def get_comparison(comparison_id: str) -> dict[str, Any]:
+        base_dir = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent / "comparisons"
+        comp_file = (base_dir / comparison_id / "comparison.json").resolve()
+        if base_dir.resolve() not in comp_file.parents or not comp_file.exists():
+            raise HTTPException(status_code=404, detail=f"Comparison '{comparison_id}' not found.")
+        return json.loads(comp_file.read_text(encoding="utf-8"))
+    @app.get("/comparisons/{comparison_id}/{policy_name}/events")
+    def get_comparison_events(comparison_id: str, policy_name: str) -> dict[str, Any]:
+        base_dir = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent / "comparisons"
+        ev_file = (base_dir / comparison_id / policy_name / "events.jsonl").resolve()
+        if base_dir.resolve() not in ev_file.parents or not ev_file.exists():
+            raise HTTPException(status_code=404, detail="Comparison events not found.")
+        events = [
+            json.loads(line)
+            for line in ev_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        return {"comparison_id": comparison_id, "policy": policy_name, "events": events}
+    @app.get("/stats/verdict")
+    def stats_verdict(
+        summary_path: str | None = Query(default=None, description="Path to summary.csv"),
+        metric: str = Query(default="completion_rate"),
+        unreliability: float | None = Query(default=None),
+    ) -> dict[str, Any]:
+        import pandas as pd
+
+        from src.dashboard.stats import compute_paired_ci_verdict
+        candidates: list[Path] = []
+        if summary_path:
+            candidates.append(Path(summary_path))
+        else:
+            results_root = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent
+            candidates.extend(sorted(results_root.rglob("summary.csv"), reverse=True))
+            candidates.extend(sorted(Path("data").rglob("summary.csv"), reverse=True))
+        for cand in candidates:
+            if cand.exists() and cand.is_file():
+                df = pd.read_csv(cand)
+                res = compute_paired_ci_verdict(df, metric=metric, unreliability=unreliability)
+                res["summary_path"] = str(cand)
+                return res
+        return compute_paired_ci_verdict(pd.DataFrame(), metric=metric, unreliability=unreliability)
     @app.get("/health")
     def health() -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch

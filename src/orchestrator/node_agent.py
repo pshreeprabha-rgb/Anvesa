@@ -72,8 +72,25 @@ def _measure_real_resources() -> tuple[float, float, float, float]:
     extra_delay = _faults.overload_delay_ms if _faults.overload else 0.0
     real_lat = round(BASE_NET_LATENCY_MS + real_cpu * 0.25 + extra_delay, 2)
     return real_cpu, real_ram, real_bw, real_lat
+def _load_defect_threshold() -> float:
+    env_val = os.getenv("DEFECT_THRESHOLD")
+    if env_val is not None:
+        try:
+            return float(env_val)
+        except ValueError:
+            pass
+    cal_file = DATA_DIR / "calibration.json"
+    if cal_file.exists():
+        try:
+            import json
+            data = json.loads(cal_file.read_text(encoding="utf-8"))
+            if "threshold" in data:
+                return float(data["threshold"])
+        except (OSError, ValueError, TypeError):
+            pass
+    return 0.55
 def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> dict[str, float]:
-    """Run Pillow + NumPy blur and scratch/defect feature extraction."""
+    """Run Pillow + NumPy blur and calibrated scratch/defect feature extraction."""
     img_array: np.ndarray | None = None
     if image_path:
         candidate = Path(image_path)
@@ -93,14 +110,20 @@ def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> 
         gx = np.diff(img_array, axis=1)
         gy = np.diff(img_array, axis=0)
         sharpness = float(np.var(gx) + np.var(gy))
-        mean_val = float(np.mean(img_array))
-        std_val = float(np.std(img_array)) + 1e-6
-        z_max = float(np.max(np.abs(img_array - mean_val)) / std_val)
-        anomaly_score = round(min(1.0, z_max / 6.0), 4)
+        med = float(np.median(img_array))
+        mad = float(np.median(np.abs(img_array - med))) * 1.4826 + 1e-6
+        outlier_frac = float(np.mean(np.abs(img_array - med) > 3.5 * mad))
+        grad_mag = np.hypot(gx[:-1, :], gy[:, :-1])
+        g_med = float(np.median(grad_mag))
+        g_mad = float(np.median(np.abs(grad_mag - g_med))) * 1.4826 + 1e-6
+        edge_outlier_frac = float(np.mean(np.abs(grad_mag - g_med) > 4.0 * g_mad))
+        raw_score = 18.0 * outlier_frac + 12.0 * edge_outlier_frac
+        anomaly_score = round(min(1.0, max(0.0, raw_score)), 4)
+    threshold = _load_defect_threshold()
     return {
         "sharpness": round(sharpness, 2),
         "anomaly_score": anomaly_score,
-        "defective_pred": 1.0 if anomaly_score > 0.65 else 0.0,
+        "defective_pred": 1.0 if anomaly_score >= threshold else 0.0,
     }
 @app.get("/health")
 def health() -> dict[str, Any]:
