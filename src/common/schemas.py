@@ -45,6 +45,7 @@ class Task(BaseContract):
     arrival_time: str
     requirements: TaskRequirements
     weights: TaskWeights
+    image_path: str | None = None
 
 
 # 3. Reliability Estimate (Owner: Member 2 -> Consumed by: Member 3)
