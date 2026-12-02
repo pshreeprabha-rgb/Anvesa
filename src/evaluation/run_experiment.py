@@ -348,12 +348,14 @@ def run_experiment(config_path: str, verbose: bool = False) -> pd.DataFrame:
             print("[ARRRO] matplotlib not installed; skipping figures")
     return table
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="ARRRO Experiment Runner")
+    parser = argparse.ArgumentParser(
+        description="ARRRO Experiment Runner"
+    )
+
     parser.add_argument(
         "--config",
         type=str,
         default="configs/experiments/smoke.yaml",
-        help="Path to experiment config YAML",
     )
     parser.add_argument(
         "--verbose", action="store_true", help="Print one line per ARRRO decision"

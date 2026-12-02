@@ -1,3 +1,4 @@
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -34,3 +35,9 @@ ignore = ["UP017"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff.lint.isort]
+known-first-party = ["Simulation"]
+
+[tool.ruff.lint.per-file-ignores]
+"main.py" = ["E402"]
