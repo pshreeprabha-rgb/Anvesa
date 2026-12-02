@@ -35,3 +35,13 @@ data/sample/*.csv
 build/
 dist/
 *.egg-info/
+
+__pycache__/
+*.py[cod]
+.ruff_cache/
+# ARRRO MVTec dataset: track metadata, not image binaries
+!data/photos/
+!data/photos/manifest.csv
+data/photos/good/
+data/photos/defective/
+data/photos/masks/
