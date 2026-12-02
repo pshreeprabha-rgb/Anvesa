@@ -1,13 +1,12 @@
 
 import csv
 
+from Simulation.execution import execute_task
 from Simulation.node import Node
 from Simulation.resource_report import ResourceReport
 from Simulation.scheduler import find_node_from_reports
 from Simulation.task import Task
 from Simulation.unreliable_report import manipulate_report
-
-from Simulation.execution import execute_task
 
 
 def run_trial(use_manipulated_report):
