@@ -68,7 +68,7 @@ At lambda 200, the risk penalty is large enough to make Node B the preferred can
 
 Command:
 
-`python -m unittest -v test_scheduler.py`
+`pytest tests/unit/test_scheduler.py`
 
 **Result:** 6
 ## Latest Verification

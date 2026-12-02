@@ -68,6 +68,9 @@ class ReliabilityEstimate(BaseContract):
 class RankedCandidate(BaseModel):
     node_id: str
     objective: float
+    expected_latency_ms: float | None = None
+    performance_cost: float | None = None
+    decision_risk: float | None = None
 
 
 class PlacementDecision(BaseContract):

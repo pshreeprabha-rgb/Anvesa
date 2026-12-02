@@ -141,26 +141,42 @@ class EventLogger:
         decision: PlacementDecision,
         *,
         candidate_breakdown: list[dict[str, Any]] | None = None,
+        run_context: dict[str, Any] | None = None,
         ts_ms: int | None = None,
     ) -> dict[str, Any]:
         """Log placement decision with per-candidate expected time, risk, objective, and lambda."""
-        candidates = candidate_breakdown or [
-            {"node_id": c.node_id, "objective": c.objective}
-            for c in decision.ranked_candidates
-        ]
-        return self._write(
-            "placement_decided",
-            {
-                "photo_id": decision.task_id,
-                "chosen_node": decision.selected_node,
-                "candidates": candidates,
-                "performance_cost": decision.performance_cost,
-                "decision_risk": decision.decision_risk,
-                "objective": decision.objective,
-                "lambda": decision.lambda_param,
-            },
-            ts_ms=ts_ms,
-        )
+        if candidate_breakdown is not None:
+            candidates = candidate_breakdown
+        else:
+            candidates = []
+            for c in decision.ranked_candidates:
+                entry: dict[str, Any] = {
+                    "node_id": c.node_id,
+                    "objective": round(c.objective, 4),
+                }
+                if c.expected_latency_ms is not None:
+                    entry["expected_time"] = round(c.expected_latency_ms, 2)
+                if c.performance_cost is not None:
+                    entry["cost"] = round(c.performance_cost, 4)
+                if c.decision_risk is not None:
+                    entry["risk"] = round(c.decision_risk, 4)
+                candidates.append(entry)
+
+        payload: dict[str, Any] = {
+            "timestamp": decision.decision_timestamp,
+            "photo_id": decision.task_id,
+            "task_id": decision.task_id,
+            "chosen_node": decision.selected_node,
+            "candidates": candidates,
+            "performance_cost": round(decision.performance_cost, 4),
+            "decision_risk": round(decision.decision_risk, 4),
+            "objective": round(decision.objective, 4),
+            "lambda": decision.lambda_param,
+            "reason_codes": decision.reason_codes,
+        }
+        if run_context:
+            payload.update(run_context)
+        return self._write("placement_decided", payload, ts_ms=ts_ms)
     def log_execution_finished(
         self,
         result: ExecutionResult,

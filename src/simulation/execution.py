@@ -1,3 +1,4 @@
+import random
 from typing import Any
 
 from src.common.schemas import ExecutionResult, Task
@@ -5,8 +6,13 @@ from src.simulation.timeutil import sim_time_to_iso
 
 
 class ExecutionSimulator:
-    def __init__(self, energy_coefficient: float = 0.05):
+    def __init__(
+        self,
+        energy_coefficient: float = 0.05,
+        rng: random.Random | None = None,
+    ):
         self.energy_coeff = energy_coefficient
+        self.rng = rng or random.Random(0)
     def _fail(
         self, task: Task, node: dict[str, Any], t: float, reason: str
     ) -> ExecutionResult:
@@ -39,8 +45,17 @@ class ExecutionSimulator:
             return self._fail(task, node, current_time, "TRUE_RAM_EXHAUSTED")
         if s["bandwidth_mbps"] < req.min_bandwidth_mbps:
             return self._fail(task, node, current_time, "INSUFFICIENT_BANDWIDTH")
+
+        faults = node.get("faults", {})
+        failure_prob = float(faults.get("failure_prob", 0.0))
+        if failure_prob > 0.0 and self.rng.random() < failure_prob:
+            return self._fail(task, node, current_time, "NODE_TRANSIENT_FAILURE")
+
+        extra_latency = float(faults.get("extra_latency_ms", 0.0))
         queue_delay = s["queue_length"] * 5.0  # 5 ms per queued item
-        actual_latency = s["latency_ms"] + queue_delay + req.cpu_pct * 0.5
+        actual_latency = (
+            s["latency_ms"] + extra_latency + queue_delay + req.cpu_pct * 0.5
+        )
         actual_energy = self.energy_coeff * actual_latency * (req.cpu_pct / 100.0)
         # Apply node load increase
         s["cpu_pct"] += req.cpu_pct * 0.4
@@ -64,6 +79,7 @@ class ExecutionSimulator:
         """Simulate task completion: load decays over time."""
         s = node["true_state"]
         factor = max(0.0, 1.0 - 0.2 * elapsed_seconds)
-        s["cpu_pct"] = max(5.0, s["cpu_pct"] * factor)
+        cpu_floor = float(node.get("faults", {}).get("cpu_floor", 5.0))
+        s["cpu_pct"] = max(cpu_floor, s["cpu_pct"] * factor)
         s["ram_pct"] = max(10.0, s["ram_pct"] * factor)
         s["queue_length"] = max(0, int(s["queue_length"] * factor))

@@ -1,0 +1,29 @@
+experiment_id: "exp_fault_scenarios_001"
+config_version: "1.0"
+scenario: "node_level_fault_scenarios"
+seed: 1
+
+simulation:
+  node_count: 10
+  task_count: 100
+  unreliability_level: 0.2
+
+sweep:
+  fault_scenarios:
+    - normal
+    - increased_latency
+    - intermittent_failures
+    - high_latency_nodes
+    - unreliable_degraded
+  unreliability_levels: [0.2]
+  seeds: [1, 2, 3, 4, 5]
+  policies: [arrro, greedy, no_feedback, no_risk, node_level_trust, online_ml]
+
+scheduler:
+  lambda_param: 2.0
+  normalize_cost: true
+  risk_limit: 1.0
+
+output:
+  results_dir: "results/faults"
+  log_events: true
