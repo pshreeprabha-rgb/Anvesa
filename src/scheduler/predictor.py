@@ -104,10 +104,8 @@ class OnlineLatencyPredictor:
     def __init__(
         self,
         forgetting_factor: float = 0.99,
-        use_sklearn: bool = False,
     ) -> None:
         self.forgetting_factor = forgetting_factor
-        self.use_sklearn = use_sklearn
         self.node_models: dict[str, NodeRegressionModel] = {}
         self.all_errors: list[float] = []
 

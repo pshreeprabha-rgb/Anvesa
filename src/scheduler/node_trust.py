@@ -8,6 +8,7 @@ where trust is attached to the node rather than decomposed into per-resource dim
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 
 from src.common.schemas import (
     ReliabilityEstimate,
@@ -119,7 +120,7 @@ class NodeLevelTrustTracker:
     def to_reliability_estimates(
         self,
         node_ids: list[str],
-        timestamp: str = "2026-11-30T10:00:00Z",
+        timestamp: str | None = None,
     ) -> list[ReliabilityEstimate]:
         """Convert single node-level trust scores into canonical ReliabilityEstimate objects.
 
@@ -139,7 +140,7 @@ class NodeLevelTrustTracker:
             est = ReliabilityEstimate(
                 schema_version="1.0",
                 node_id=node_id,
-                timestamp=timestamp,
+                timestamp=timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 resources={
                     "cpu": score,
                     "ram": score,

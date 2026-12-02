@@ -67,6 +67,7 @@ class FeedbackRequest(BaseModel):
     result: ExecutionResult
     report: ResourceReport | None = None
     task: Task | None = None
+    deadline_ms: float | None = None
 
 
 @app.get("/health")
@@ -151,10 +152,16 @@ def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
             prediction_error = None
 
     # 2. Update node-level trust even if measured latency is absent
+    effective_deadline = (
+        req.deadline_ms
+        if req.deadline_ms is not None
+        else (req.task.requirements.max_latency_ms if req.task is not None else None)
+    )
     updated_trust = node_trust_tracker.record_execution_outcome(
         node_id=res.node_id,
         success=res.success,
         actual_latency_ms=actual_lat,
+        deadline_ms=effective_deadline,
     )
 
     return {

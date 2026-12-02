@@ -19,6 +19,7 @@ from src.common.schemas import (
     Task,
 )
 from src.reliability.tracker import ReliabilityTracker
+from src.scheduler.policies import PolicyType
 from src.scheduler.scheduler import decide
 
 
@@ -175,11 +176,19 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    @app.get("/policies")
+    def list_policies() -> dict[str, list[dict[str, str]]]:
+        return {
+            "policies": [{"name": p.value} for p in PolicyType]
+        }
     @app.post("/results")
     def post_result(result: ExecutionResult) -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch
         trust_map = orch.ingest_result(result)
         return {"status": "recorded", "updated_trust": trust_map}
+    @app.post("/feedback")
+    def post_feedback(result: ExecutionResult) -> dict[str, Any]:
+        return post_result(result)
     @app.post("/dispatch")
     async def dispatch_task(req: DispatchRequest) -> dict[str, Any]:
         """Poll node /report endpoints, schedule task, execute via /run-task, and log feedback."""
