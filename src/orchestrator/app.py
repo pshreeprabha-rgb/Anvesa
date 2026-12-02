@@ -524,7 +524,7 @@ class ExperimentController:
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 for pol in policies:
-                    for nid, base_url in node_urls.items():
+                    for base_url in node_urls.values():
                         try:
                             await client.post(
                                 f"{base_url.rstrip('/')}/faults",

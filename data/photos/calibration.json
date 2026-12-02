@@ -1,106 +1,209 @@
 {
   "threshold": 0.05,
+  "ref_center_std": 49.7877,
+  "ref_edge_energy": 8.4643,
+  "ref_hf_ratio": 0.2013,
   "balanced_accuracy": 0.5,
-  "sample_count": 20,
+  "sample_count": 40,
   "scores": [
     {
       "path": "good/good_000.png",
-      "anomaly_score": 0.0431,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_001.png",
-      "anomaly_score": 0.0366,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_002.png",
-      "anomaly_score": 0.0423,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_003.png",
-      "anomaly_score": 0.0344,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_004.png",
-      "anomaly_score": 0.0371,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_005.png",
-      "anomaly_score": 0.0411,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_006.png",
-      "anomaly_score": 0.0405,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_007.png",
-      "anomaly_score": 0.0334,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_008.png",
-      "anomaly_score": 0.0337,
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "good/good_009.png",
-      "anomaly_score": 0.0381,
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_010.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_011.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_012.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_013.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_014.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_015.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_016.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_017.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_018.png",
+      "anomaly_score": 1.0,
+      "is_defective": false
+    },
+    {
+      "path": "good/good_019.png",
+      "anomaly_score": 1.0,
       "is_defective": false
     },
     {
       "path": "defect/broken_large_000.png",
-      "anomaly_score": 0.0336,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/broken_large_001.png",
-      "anomaly_score": 0.0365,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/broken_large_002.png",
-      "anomaly_score": 0.0357,
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_003.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_004.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_005.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_large_006.png",
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/broken_small_000.png",
-      "anomaly_score": 0.034,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/broken_small_001.png",
-      "anomaly_score": 0.0419,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/broken_small_002.png",
-      "anomaly_score": 0.0396,
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_003.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_004.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_005.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/broken_small_006.png",
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/contamination_000.png",
-      "anomaly_score": 0.0363,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/contamination_001.png",
-      "anomaly_score": 0.0366,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/contamination_002.png",
-      "anomaly_score": 0.038,
+      "anomaly_score": 1.0,
       "is_defective": true
     },
     {
       "path": "defect/contamination_003.png",
-      "anomaly_score": 0.0378,
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_004.png",
+      "anomaly_score": 1.0,
+      "is_defective": true
+    },
+    {
+      "path": "defect/contamination_005.png",
+      "anomaly_score": 1.0,
       "is_defective": true
     }
   ]

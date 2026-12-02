@@ -72,23 +72,52 @@ def _measure_real_resources() -> tuple[float, float, float, float]:
     extra_delay = _faults.overload_delay_ms if _faults.overload else 0.0
     real_lat = round(BASE_NET_LATENCY_MS + real_cpu * 0.25 + extra_delay, 2)
     return real_cpu, real_ram, real_bw, real_lat
-def _load_defect_threshold() -> float:
-    env_val = os.getenv("DEFECT_THRESHOLD")
-    if env_val is not None:
-        try:
-            return float(env_val)
-        except ValueError:
-            pass
+def _load_calibration() -> dict[str, float]:
     cal_file = DATA_DIR / "calibration.json"
+    cal: dict[str, float] = {}
     if cal_file.exists():
         try:
             import json
             data = json.loads(cal_file.read_text(encoding="utf-8"))
-            if "threshold" in data:
-                return float(data["threshold"])
+            for k in ("threshold", "ref_center_std", "ref_edge_energy", "ref_hf_ratio"):
+                if k in data:
+                    cal[k] = float(data[k])
         except (OSError, ValueError, TypeError):
             pass
-    return 0.55
+    env_val = os.getenv("DEFECT_THRESHOLD")
+    if env_val is not None:
+        try:
+            cal["threshold"] = float(env_val)
+        except ValueError:
+            pass
+    return cal
+def extract_image_features(img_array: np.ndarray) -> dict[str, float]:
+    """Extract sharpness and normalized defect-sensitive features from a 256x256 grayscale image."""
+    gx = np.diff(img_array, axis=1)
+    gy = np.diff(img_array, axis=0)
+    sharpness = float(np.var(gx) + np.var(gy))
+    # Focus on central bottle inspection ROI (192x192) to ignore outer border framing
+    roi = img_array[32:224, 32:224]
+    rgx = np.diff(roi, axis=1)
+    rgy = np.diff(roi, axis=0)
+    grad_mag = np.hypot(rgx[:-1, :], rgy[:, :-1])
+    center_std = float(np.std(roi))
+    edge_energy = float(np.mean(grad_mag))
+    # Laplacian high-frequency energy sensitive to cracks, chips, and contamination spots
+    lap = (
+        roi[:-2, 1:-1]
+        + roi[2:, 1:-1]
+        + roi[1:-1, :-2]
+        + roi[1:-1, 2:]
+        - 4.0 * roi[1:-1, 1:-1]
+    )
+    hf_ratio = float(np.mean(np.abs(lap))) / (center_std + 1.0)
+    return {
+        "sharpness": sharpness,
+        "center_std": center_std,
+        "edge_energy": edge_energy,
+        "hf_ratio": hf_ratio,
+    }
 def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> dict[str, float]:
     """Run Pillow + NumPy blur and calibrated scratch/defect feature extraction."""
     img_array: np.ndarray | None = None
@@ -104,24 +133,22 @@ def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> 
         seed = sum(ord(ch) for ch in (image_path or "default")) % 10_000
         rng = np.random.default_rng(seed)
         img_array = rng.normal(loc=128.0, scale=28.0, size=(256, 256)).astype(np.float32)
-    sharpness = 0.0
-    anomaly_score = 0.0
+    cal = _load_calibration()
+    feats: dict[str, float] = {"sharpness": 0.0, "center_std": 0.0, "edge_energy": 0.0, "hf_ratio": 0.0}
     for _ in range(max(1, iterations)):
-        gx = np.diff(img_array, axis=1)
-        gy = np.diff(img_array, axis=0)
-        sharpness = float(np.var(gx) + np.var(gy))
-        med = float(np.median(img_array))
-        mad = float(np.median(np.abs(img_array - med))) * 1.4826 + 1e-6
-        outlier_frac = float(np.mean(np.abs(img_array - med) > 3.5 * mad))
-        grad_mag = np.hypot(gx[:-1, :], gy[:, :-1])
-        g_med = float(np.median(grad_mag))
-        g_mad = float(np.median(np.abs(grad_mag - g_med))) * 1.4826 + 1e-6
-        edge_outlier_frac = float(np.mean(np.abs(grad_mag - g_med) > 4.0 * g_mad))
-        raw_score = 18.0 * outlier_frac + 12.0 * edge_outlier_frac
-        anomaly_score = round(min(1.0, max(0.0, raw_score)), 4)
-    threshold = _load_defect_threshold()
+        feats = extract_image_features(img_array)
+    if "ref_hf_ratio" in cal and "ref_edge_energy" in cal and "ref_center_std" in cal:
+        d_hf = abs(feats["hf_ratio"] - cal["ref_hf_ratio"]) / max(0.05, cal["ref_hf_ratio"])
+        d_edge = abs(feats["edge_energy"] - cal["ref_edge_energy"]) / max(1.0, cal["ref_edge_energy"])
+        d_std = abs(feats["center_std"] - cal["ref_center_std"]) / max(2.0, cal["ref_center_std"])
+        raw_score = 0.50 * d_hf + 0.30 * d_edge + 0.20 * d_std
+    else:
+        # Fallback for uncalibrated synthetic images: high-frequency spike ratio
+        raw_score = max(0.0, (feats["hf_ratio"] - 0.85) * 2.5)
+    anomaly_score = round(min(1.0, max(0.0, raw_score)), 4)
+    threshold = cal.get("threshold", 0.35)
     return {
-        "sharpness": round(sharpness, 2),
+        "sharpness": round(feats["sharpness"], 2),
         "anomaly_score": anomaly_score,
         "defective_pred": 1.0 if anomaly_score >= threshold else 0.0,
     }

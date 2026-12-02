@@ -1,4 +1,4 @@
-﻿"""Download real MVTec AD bottle images and calibrate DEFECT_THRESHOLD."""
+﻿"""Download 40 real MVTec AD bottle images and calibrate DEFECT_THRESHOLD."""
 from __future__ import annotations
 
 import argparse
@@ -7,33 +7,20 @@ import json
 import urllib.request
 from pathlib import Path
 
-from src.orchestrator.node_agent import inspect_image
+import numpy as np
+from PIL import Image
+
+from src.orchestrator.node_agent import extract_image_features, inspect_image
 
 HF_BASE = "https://huggingface.co/datasets/foersben/mvtec-ad/resolve/main/bottle/test"
-SAMPLES: list[tuple[str, str, str]] = [
-    ("good", "000.png", "good/good_000.png"),
-    ("good", "001.png", "good/good_001.png"),
-    ("good", "002.png", "good/good_002.png"),
-    ("good", "003.png", "good/good_003.png"),
-    ("good", "004.png", "good/good_004.png"),
-    ("good", "005.png", "good/good_005.png"),
-    ("good", "006.png", "good/good_006.png"),
-    ("good", "007.png", "good/good_007.png"),
-    ("good", "008.png", "good/good_008.png"),
-    ("good", "009.png", "good/good_009.png"),
-    ("broken_large", "000.png", "defect/broken_large_000.png"),
-    ("broken_large", "001.png", "defect/broken_large_001.png"),
-    ("broken_large", "002.png", "defect/broken_large_002.png"),
-    ("broken_small", "000.png", "defect/broken_small_000.png"),
-    ("broken_small", "001.png", "defect/broken_small_001.png"),
-    ("broken_small", "002.png", "defect/broken_small_002.png"),
-    ("contamination", "000.png", "defect/contamination_000.png"),
-    ("contamination", "001.png", "defect/contamination_001.png"),
-    ("contamination", "002.png", "defect/contamination_002.png"),
-    ("contamination", "003.png", "defect/contamination_003.png"),
-]
+SAMPLES: list[tuple[str, str, str]] = (
+    [("good", f"{i:03d}.png", f"good/good_{i:03d}.png") for i in range(20)]
+    + [("broken_large", f"{i:03d}.png", f"defect/broken_large_{i:03d}.png") for i in range(7)]
+    + [("broken_small", f"{i:03d}.png", f"defect/broken_small_{i:03d}.png") for i in range(7)]
+    + [("contamination", f"{i:03d}.png", f"defect/contamination_{i:03d}.png") for i in range(6)]
+)
 def download_mvtec(data_dir: Path) -> list[dict[str, str]]:
-    """Download real MVTec AD bottle test samples and write manifest.csv."""
+    """Download 40 real MVTec AD bottle test samples and write manifest.csv."""
     (data_dir / "good").mkdir(parents=True, exist_ok=True)
     (data_dir / "defect").mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, str]] = []
@@ -61,13 +48,27 @@ def download_mvtec(data_dir: Path) -> list[dict[str, str]]:
         writer.writerows(rows)
     return rows
 def calibrate_threshold(data_dir: Path, rows: list[dict[str, str]]) -> dict[str, object]:
-    """Evaluate anomaly_score on real images and select best balanced-accuracy threshold."""
+    """Fit good-bottle reference baseline and select optimal balanced-accuracy threshold."""
+    good_feats: list[dict[str, float]] = []
+    for row in rows:
+        if row["label"] == "good":
+            with Image.open(data_dir / row["source_path"]) as im:
+                arr = np.asarray(im.convert("L").resize((256, 256)), dtype=np.float32)
+            good_feats.append(extract_image_features(arr))
+    cal_path = data_dir / "calibration.json"
+    base_cal = {
+        "threshold": 0.35,
+        "ref_center_std": round(float(np.median([f["center_std"] for f in good_feats])), 4),
+        "ref_edge_energy": round(float(np.median([f["edge_energy"] for f in good_feats])), 4),
+        "ref_hf_ratio": round(float(np.median([f["hf_ratio"] for f in good_feats])), 4),
+    }
+    cal_path.write_text(json.dumps(base_cal, indent=2), encoding="utf-8")
     scored: list[tuple[str, float, bool]] = []
     for row in rows:
         res = inspect_image(str(data_dir / row["source_path"]), iterations=1)
         is_def = row["label"] != "good"
         scored.append((row["source_path"], float(res["anomaly_score"]), is_def))
-    best_thresh = 0.55
+    best_thresh = 0.35
     best_bal_acc = -1.0
     for step in range(5, 96):
         t = round(step / 100.0, 2)
@@ -81,7 +82,8 @@ def calibrate_threshold(data_dir: Path, rows: list[dict[str, str]]) -> dict[str,
         if bal_acc > best_bal_acc:
             best_bal_acc = bal_acc
             best_thresh = t
-    cal = {
+    cal: dict[str, object] = {
+        **base_cal,
         "threshold": best_thresh,
         "balanced_accuracy": round(best_bal_acc, 4),
         "sample_count": len(scored),
@@ -89,7 +91,7 @@ def calibrate_threshold(data_dir: Path, rows: list[dict[str, str]]) -> dict[str,
             {"path": p, "anomaly_score": s, "is_defective": d} for p, s, d in scored
         ],
     }
-    (data_dir / "calibration.json").write_text(json.dumps(cal, indent=2), encoding="utf-8")
+    cal_path.write_text(json.dumps(cal, indent=2), encoding="utf-8")
     return cal
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download real MVTec AD photos and calibrate defect threshold.")
