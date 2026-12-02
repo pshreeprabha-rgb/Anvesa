@@ -7,14 +7,13 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from Simulation.execution import execute_task
 from Simulation.node import Node
 from Simulation.resource_report import ResourceReport
 from Simulation.scheduler import find_node_from_reports
 from Simulation.simulation_config import SimulationConfig
 from Simulation.task import Task
 from Simulation.unreliable_report import add_noise
-
-from Simulation.execution import execute_task
 
 # ============================================================
 # SETTINGS
