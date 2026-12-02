@@ -1,6 +1,7 @@
 import random
 
 from src.common.schemas import ResourceReport
+from src.simulation.timeutil import sim_time_to_iso
 
 
 def generate_reports(
@@ -10,32 +11,28 @@ def generate_reports(
     rng: random.Random,
     unreliability_injector=None,
 ) -> list[ResourceReport]:
-    """Generate scheduler-visible reports without modifying true node state."""
+    """Emit ResourceReports visible to the scheduler; true state stays hidden."""
     reports = []
-    timestamp_str = str(timestamp)
-
     for node in nodes:
-        raw_resources = {
-            "cpu_pct": node["true_state"]["cpu_pct"],
-            "ram_pct": node["true_state"]["ram_pct"],
-            "bandwidth_mbps": node["true_state"]["bandwidth_mbps"],
-            "latency_ms": node["true_state"]["latency_ms"],
-            "queue_length": node["true_state"]["queue_length"],
-            "reported_at": timestamp_str,
+        state = node["true_state"]
+        raw = {
+            "cpu_pct": state["cpu_pct"],
+            "ram_pct": state["ram_pct"],
+            "bandwidth_mbps": state["bandwidth_mbps"],
+            "latency_ms": state["latency_ms"],
+            "queue_length": state["queue_length"],
+            "reported_at": timestamp,
         }
-
         if unreliability_injector:
-            raw_resources = unreliability_injector.apply(
-                node["id"], raw_resources, rng
-            )
-
+            raw = unreliability_injector.apply(node["id"], raw, rng)
+        # Convert last, so stale reports keep their older float time until here
+        raw["reported_at"] = sim_time_to_iso(raw["reported_at"])
         reports.append(
             ResourceReport(
                 node_id=str(node["id"]),
                 sequence=sequence,
-                timestamp=timestamp_str,
-                resources=raw_resources,
+                timestamp=sim_time_to_iso(timestamp),
+                resources=raw,
             )
         )
-
     return reports
