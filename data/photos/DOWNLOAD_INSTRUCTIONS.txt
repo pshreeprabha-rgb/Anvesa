@@ -1,0 +1,45 @@
+ARRRO TESTBED - MVTec AD Dataset
+
+Dataset: MVTec Anomaly Detection (MVTec AD)
+Category: screw
+
+Official source:
+https://www.mvtec.com/research-teaching/datasets/mvtec-ad
+
+Purpose:
+Real industrial images for testing ARRRO's image inspection node.
+
+Selected subset:
+- 30 good images
+- 10 defective images
+- 2 images from each of 5 defect categories
+- 10 corresponding ground-truth masks
+- Total: 40 images
+
+Defect categories:
+- manipulated_front
+- scratch_head
+- scratch_neck
+- thread_side
+- thread_top
+
+Folder structure:
+data/photos/
+    good/
+    defective/
+    masks/
+    manifest.csv
+    DOWNLOAD_INSTRUCTIONS.txt
+
+The manifest contains relative paths to images and masks.
+
+License:
+MVTec AD - CC BY-NC-SA 4.0.
+Refer to the official dataset terms before redistribution.
+
+Git instructions:
+- Do not commit image or mask binaries.
+- Keep manifest.csv and this documentation in Git.
+- Obtain the screw category from the official source.
+
+This is a selected subset, not the complete MVTec AD dataset.
