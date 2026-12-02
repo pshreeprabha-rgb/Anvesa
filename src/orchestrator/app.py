@@ -583,7 +583,9 @@ class ExperimentController:
                         "events_path": str(ev_path),
                     }
         finally:
-            self.orch.reset(policy="arrro", clear_log=False, run_dir=default_run_dir)
+            self.orch.policy = "arrro"
+            self.orch.logger.close()
+            self.orch.logger = EventLogger(default_run_dir)
             self.status = "idle"
         summary = {
             "comparison_id": comparison_id,
