@@ -7,7 +7,7 @@
       - "8000:8000"
     environment:
       ARRRO_RUN_DIR: /app/results/live
-      ARRRO_POLICY: arrro
+      ARRRO_POLICY: ${ARRRO_POLICY:-arrro}
     volumes:
       - ./results:/app/results
     depends_on:
@@ -22,8 +22,8 @@
       NODE_ID: node-a
       DATA_DIR: /app/data/photos
       WORK_ITERATIONS: "10"
-      BASE_BW_MBPS: "180.0"
-      BASE_NET_LATENCY_MS: "8.0"
+      BASE_BW_MBPS: "160.0"
+      BASE_NET_LATENCY_MS: "14.0"
     ports:
       - "8001:8001"
     volumes:
@@ -35,9 +35,9 @@
     environment:
       NODE_ID: node-b
       DATA_DIR: /app/data/photos
-      WORK_ITERATIONS: "20"
+      WORK_ITERATIONS: "18"
       BASE_BW_MBPS: "120.0"
-      BASE_NET_LATENCY_MS: "18.0"
+      BASE_NET_LATENCY_MS: "20.0"
     ports:
       - "8002:8002"
     volumes:
@@ -50,8 +50,8 @@
       NODE_ID: node-c
       DATA_DIR: /app/data/photos
       WORK_ITERATIONS: "25"
-      BASE_BW_MBPS: "160.0"
-      BASE_NET_LATENCY_MS: "10.0"
+      BASE_BW_MBPS: "220.0"
+      BASE_NET_LATENCY_MS: "4.0"
       FAULT_LIE: "true"
       FAULT_OVERLOAD: "true"
       FAULT_OVERLOAD_DELAY_MS: "180.0"

@@ -17,6 +17,11 @@ DEFAULT_NODE_URLS = {
     "node-b": "http://localhost:8002",
     "node-c": "http://localhost:8003",
 }
+DOCKER_NODE_URLS = {
+    "node-a": "http://node-a:8001",
+    "node-b": "http://node-b:8002",
+    "node-c": "http://node-c:8003",
+}
 def load_manifest(manifest_path: Path) -> list[dict[str, str]]:
     """Load image rows from MVTec AD manifest CSV."""
     with manifest_path.open("r", encoding="utf-8", newline="") as f:
@@ -146,6 +151,7 @@ def main() -> None:
     parser.add_argument("--replay", type=Path, default=None, help="Replay an existing trace JSONL.")
     parser.add_argument("--no-pace", action="store_true", help="Send without sleeping between items.")
     parser.add_argument("--orchestrator", default="http://localhost:8000")
+    parser.add_argument("--docker", action="store_true", help="Use Docker Compose service hostnames for nodes.")
     parser.add_argument("--lambda-param", type=float, default=2.0)
     parser.add_argument("--output", type=Path, default=Path("results/live/belt_summary.json"))
     args = parser.parse_args()
@@ -158,7 +164,7 @@ def main() -> None:
             save_trace(trace, args.record)
     summary = run_belt(
         orchestrator_url=args.orchestrator,
-        node_urls=DEFAULT_NODE_URLS,
+        node_urls=DOCKER_NODE_URLS if args.docker else DEFAULT_NODE_URLS,
         trace=trace,
         pace=not args.no_pace,
         lambda_param=args.lambda_param,

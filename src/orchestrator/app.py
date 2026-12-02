@@ -19,8 +19,9 @@ from src.common.schemas import (
     Task,
 )
 from src.reliability.tracker import ReliabilityTracker
-from src.scheduler.policies import PolicyType
-from src.scheduler.scheduler import decide
+from src.scheduler.node_trust import NodeLevelTrustTracker
+from src.scheduler.policies import PolicyScheduler, PolicyType
+from src.scheduler.predictor import OnlineLatencyPredictor
 
 
 class ScheduleRequest(BaseModel):
@@ -46,6 +47,12 @@ class OrchestratorState:
         self.policy = policy
         self.lambda_param = lambda_param
         self.tracker = ReliabilityTracker(**(tracker_kwargs or {}))
+        self.predictor = OnlineLatencyPredictor()
+        self.node_trust_tracker = NodeLevelTrustTracker()
+        self.policy_scheduler = PolicyScheduler(
+            predictor=self.predictor,
+            node_trust_tracker=self.node_trust_tracker,
+        )
         self.latest_reports: dict[str, ResourceReport] = {}
         self.latest_estimates: dict[str, ReliabilityEstimate] = {}
         self.logger = EventLogger(run_dir)
@@ -88,12 +95,14 @@ class OrchestratorState:
         estimates = [self.latest_estimates[r.node_id] for r in reports]
         lam = lambda_param if lambda_param is not None else self.lambda_param
         decision_iso = ms_to_tracker_iso(t0_ms)
-        decision = decide(
-            task,
-            reports,
-            estimates,
+        decision = self.policy_scheduler.schedule(
+            policy=self.policy,
+            task=task,
+            reports=reports,
+            estimates=estimates,
             lambda_value=lam,
             decision_time=decision_iso,
+            normalize_cost=True,
         )
         t1_ms = now_ms()
         self.logger.log_placement_decided(decision, ts_ms=t1_ms)
@@ -110,6 +119,33 @@ class OrchestratorState:
             start_ms if start_ms is not None else max(0, end_ms - int(actual_lat))
         )
         self.tracker.process_execution_feedback(result)
+        latest_rep_for_ml = self.latest_reports.get(result.node_id)
+        if latest_rep_for_ml is not None and "latency_ms" in result.actual:
+            # Update online latency predictor using latest report and a lightweight task proxy
+            from src.common.schemas import TaskRequirements, TaskWeights
+            proxy_task = Task(
+                task_id=result.task_id,
+                task_type="image_inspection",
+                arrival_time=result.started_at,
+                requirements=TaskRequirements(
+                    cpu_pct=result.predicted.get("cpu_pct", 25.0),
+                    ram_pct=result.predicted.get("ram_pct", 20.0),
+                    min_bandwidth_mbps=20.0,
+                    max_latency_ms=100.0,
+                ),
+                weights=TaskWeights(cpu=0.3, ram=0.2, bandwidth=0.15, latency=0.35),
+            )
+            self.predictor.update(
+                node_id=result.node_id,
+                report=latest_rep_for_ml,
+                task=proxy_task,
+                actual_latency_ms=float(result.actual["latency_ms"]),
+            )
+        self.node_trust_tracker.record_execution_outcome(
+            node_id=result.node_id,
+            success=result.success,
+            actual_latency_ms=result.actual.get("latency_ms"),
+        )
         self.logger.log_execution_finished(
             result,
             start_ms=begin_ms,
