@@ -144,7 +144,7 @@ def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> 
         raw_score = 0.50 * d_hf + 0.30 * d_edge + 0.20 * d_std
     else:
         # Fallback for uncalibrated synthetic images: high-frequency spike ratio
-        raw_score = max(0.0, (feats["hf_ratio"] - 0.85) * 2.5)
+        raw_score = max(0.0, (feats["hf_ratio"] - 3.62) * 2.5)
     anomaly_score = round(min(1.0, max(0.0, raw_score)), 4)
     threshold = cal.get("threshold", 0.35)
     return {
