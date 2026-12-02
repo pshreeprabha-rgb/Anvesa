@@ -1,13 +1,19 @@
-"""FastAPI Orchestrator service wrapping ReliabilityTracker, decide(), and EventLogger."""
+﻿"""FastAPI Orchestrator service wrapping ReliabilityTracker, PolicyScheduler, and EventLogger."""
 from __future__ import annotations
 
+import asyncio
+import csv
+import json
 import os
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.common.event_logger import EventLogger, get_git_sha, ms_to_tracker_iso, now_ms
@@ -17,6 +23,8 @@ from src.common.schemas import (
     ReliabilityEstimate,
     ResourceReport,
     Task,
+    TaskRequirements,
+    TaskWeights,
 )
 from src.reliability.tracker import ReliabilityTracker
 from src.scheduler.node_trust import NodeLevelTrustTracker
@@ -35,8 +43,15 @@ class DispatchRequest(BaseModel):
     )
     lambda_param: float = 2.0
     thumbnail_ref: str | None = None
+class NodeFaultProxyRequest(BaseModel):
+    node_url: str | None = None
+    stale: bool = False
+    stale_age_s: float = 45.0
+    lie: bool = False
+    overload: bool = False
+    overload_delay_ms: float = 180.0
 class OrchestratorState:
-    """In-memory state holding the tracker, latest reports/estimates, and event logger."""
+    """In-memory state holding the tracker, predictor, scheduler, and event logger."""
     def __init__(
         self,
         run_dir: str | Path = "results/live",
@@ -55,6 +70,9 @@ class OrchestratorState:
         )
         self.latest_reports: dict[str, ResourceReport] = {}
         self.latest_estimates: dict[str, ReliabilityEstimate] = {}
+        self.node_urls: dict[str, str] = {}
+        self.node_fault_states: dict[str, dict[str, bool]] = {}
+        self.task_metadata: dict[str, dict[str, str | None]] = {}
         self.logger = EventLogger(run_dir)
         self.logger.log_run_meta(
             policy=policy,
@@ -84,13 +102,23 @@ class OrchestratorState:
         if not self.latest_reports:
             raise ValueError("No node reports available for scheduling")
         t0_ms = release_ms if release_ms is not None else now_ms()
-        deadline_ms = t0_ms + int(task.requirements.max_latency_ms)
+        duration_ms = int(task.requirements.max_latency_ms)
+        deadline_ms = t0_ms + duration_ms
+        self.task_metadata[task.task_id] = {
+            "image_path": task.image_path,
+            "true_label": task.true_label,
+        }
         self.logger.log_part_released(
             photo_id=task.task_id,
-            thumbnail_ref=thumbnail_ref,
+            thumbnail_ref=thumbnail_ref or task.image_path,
             deadline_ms=deadline_ms,
+            duration_ms=duration_ms,
+            arrival_ms=t0_ms,
+            image_path=task.image_path,
+            true_label=task.true_label,
             ts_ms=t0_ms,
         )
+        # Scheduler receives ONLY claimed reports and reliability estimates (never ground truth)
         reports = list(self.latest_reports.values())
         estimates = [self.latest_estimates[r.node_id] for r in reports]
         lam = lambda_param if lambda_param is not None else self.lambda_param
@@ -112,6 +140,8 @@ class OrchestratorState:
         result: ExecutionResult,
         start_ms: int | None = None,
         finish_ms: int | None = None,
+        image_path: str | None = None,
+        true_label: str | None = None,
     ) -> dict[str, float]:
         end_ms = finish_ms if finish_ms is not None else now_ms()
         actual_lat = result.actual.get("latency_ms", 0.0)
@@ -121,8 +151,6 @@ class OrchestratorState:
         self.tracker.process_execution_feedback(result)
         latest_rep_for_ml = self.latest_reports.get(result.node_id)
         if latest_rep_for_ml is not None and "latency_ms" in result.actual:
-            # Update online latency predictor using latest report and a lightweight task proxy
-            from src.common.schemas import TaskRequirements, TaskWeights
             proxy_task = Task(
                 task_id=result.task_id,
                 task_type="image_inspection",
@@ -146,10 +174,15 @@ class OrchestratorState:
             success=result.success,
             actual_latency_ms=result.actual.get("latency_ms"),
         )
+        meta = self.task_metadata.get(result.task_id, {})
+        resolved_image = image_path if image_path is not None else meta.get("image_path")
+        resolved_label = true_label if true_label is not None else meta.get("true_label")
         self.logger.log_execution_finished(
             result,
             start_ms=begin_ms,
             finish_ms=end_ms,
+            image_path=resolved_image,
+            true_label=resolved_label,
             ts_ms=end_ms,
         )
         trust_map: dict[str, float] = {}
@@ -172,6 +205,30 @@ class OrchestratorState:
             ts_ms=end_ms,
         )
         return trust_map
+    def record_fault_transition(
+        self, node_id: str, confirmed_faults: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Compare previous vs confirmed fault flags and emit fault_injected / fault_cleared."""
+        prev = self.node_fault_states.get(
+            node_id, {"stale": False, "lie": False, "overload": False}
+        )
+        curr = {
+            "stale": bool(confirmed_faults.get("stale", False)),
+            "lie": bool(confirmed_faults.get("lie", False)),
+            "overload": bool(confirmed_faults.get("overload", False)),
+        }
+        emitted: list[dict[str, Any]] = []
+        for fault_type in ("stale", "lie", "overload"):
+            if not prev[fault_type] and curr[fault_type]:
+                emitted.append(
+                    self.logger.log_fault_injected(node_id=node_id, fault_type=fault_type)
+                )
+            elif prev[fault_type] and not curr[fault_type]:
+                emitted.append(
+                    self.logger.log_fault_cleared(node_id=node_id, fault_type=fault_type)
+                )
+        self.node_fault_states[node_id] = curr
+        return emitted
     @staticmethod
     def _compute_report_age_s(reported_at: str, now_epoch_ms: int) -> float:
         try:
@@ -182,9 +239,32 @@ class OrchestratorState:
             return round(max(0.0, (now_dt - rep_dt).total_seconds()), 3)
         except ValueError:
             return 0.0
+def _resolve_image_file(image_id: str, data_dir: Path) -> Path | None:
+    """Resolve an image_id (e.g. '000') or relative path via manifest.csv or direct path."""
+    direct = (data_dir / image_id).resolve()
+    if data_dir.resolve() in direct.parents and direct.is_file():
+        return direct
+    manifest_path = data_dir / "manifest.csv"
+    if manifest_path.exists():
+        with manifest_path.open("r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                if row.get("image_id") == image_id or row.get("filename") == image_id:
+                    rel = row.get("source_path", "")
+                    if rel:
+                        candidate = (data_dir / rel).resolve()
+                        if data_dir.resolve() in candidate.parents and candidate.is_file():
+                            return candidate
+    return None
 def create_app(state: OrchestratorState | None = None) -> FastAPI:
     """Create and configure the Orchestrator FastAPI application."""
-    app = FastAPI(title="ARRRO Orchestrator", version="0.1.0")
+    app = FastAPI(title="ARRRO Orchestrator", version="0.2.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.state.orch = state or OrchestratorState(
         run_dir=os.getenv("ARRRO_RUN_DIR", "results/live"),
         policy=os.getenv("ARRRO_POLICY", "arrro"),
@@ -214,9 +294,7 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     @app.get("/policies")
     def list_policies() -> dict[str, list[dict[str, str]]]:
-        return {
-            "policies": [{"name": p.value} for p in PolicyType]
-        }
+        return {"policies": [{"name": p.value} for p in PolicyType]}
     @app.post("/results")
     def post_result(result: ExecutionResult) -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch
@@ -225,12 +303,117 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
     @app.post("/feedback")
     def post_feedback(result: ExecutionResult) -> dict[str, Any]:
         return post_result(result)
+    @app.post("/nodes/{node_id}/faults")
+    async def proxy_node_faults(
+        node_id: str, req: NodeFaultProxyRequest
+    ) -> dict[str, Any]:
+        """Forward fault switch updates to a node agent and log fault_injected/cleared after confirmation."""
+        orch: OrchestratorState = app.state.orch
+        base_url = req.node_url or orch.node_urls.get(node_id)
+        if not base_url:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown node_id '{node_id}'; supply node_url in request body.",
+            )
+        orch.node_urls[node_id] = base_url.rstrip("/")
+        fault_payload = {
+            "stale": req.stale,
+            "stale_age_s": req.stale_age_s,
+            "lie": req.lie,
+            "overload": req.overload,
+            "overload_delay_ms": req.overload_delay_ms,
+        }
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                f"{base_url.rstrip('/')}/faults", json=fault_payload
+            )
+            resp.raise_for_status()
+            confirmed = resp.json()
+        emitted = orch.record_fault_transition(node_id, confirmed)
+        return {
+            "node_id": node_id,
+            "confirmed_faults": confirmed,
+            "emitted_events": emitted,
+        }
+    @app.get("/image/{image_id:path}")
+    def get_image(image_id: str) -> FileResponse:
+        """Serve an MVTec image by image_id (e.g. '000') or relative path."""
+        data_dir = Path(os.getenv("DATA_DIR", "data/photos"))
+        resolved = _resolve_image_file(image_id, data_dir)
+        if resolved is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Image '{image_id}' not found under {data_dir}.",
+            )
+        return FileResponse(resolved, media_type="image/png")
+    @app.get("/events")
+    def get_events(
+        since: int | None = Query(default=None, description="Return events with ts_ms > since"),
+        offset: int = Query(default=0, ge=0, description="Line offset in events.jsonl"),
+        limit: int = Query(default=500, ge=1, le=5000),
+    ) -> dict[str, Any]:
+        """Return historical or incremental events from events.jsonl."""
+        orch: OrchestratorState = app.state.orch
+        log_path = orch.logger.log_path
+        if not log_path.exists():
+            return {"events": [], "next_offset": 0}
+        events: list[dict[str, Any]] = []
+        current_line = 0
+        with log_path.open("r", encoding="utf-8") as f:
+            for line in f:
+                if current_line < offset:
+                    current_line += 1
+                    continue
+                current_line += 1
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                rec = json.loads(stripped)
+                if since is not None and int(rec.get("ts_ms", 0)) <= since:
+                    continue
+                events.append(rec)
+                if len(events) >= limit:
+                    break
+        return {"events": events, "next_offset": current_line}
+    @app.get("/events/stream")
+    async def stream_events(
+        from_start: bool = Query(default=True, description="Replay existing lines before tailing"),
+    ) -> StreamingResponse:
+        """Server-Sent Events (SSE) stream tailing events.jsonl in real time."""
+        orch: OrchestratorState = app.state.orch
+        log_path = orch.logger.log_path
+        async def event_generator() -> AsyncIterator[str]:
+            pos = 0
+            if log_path.exists() and not from_start:
+                pos = log_path.stat().st_size
+            while True:
+                if log_path.exists():
+                    with log_path.open("r", encoding="utf-8") as f:
+                        f.seek(pos)
+                        lines = f.readlines()
+                        pos = f.tell()
+                    for line in lines:
+                        stripped = line.strip()
+                        if stripped:
+                            yield f"data: {stripped}\n\n"
+                yield ": keepalive\n\n"
+                await asyncio.sleep(0.25)
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            },
+        )
     @app.post("/dispatch")
     async def dispatch_task(req: DispatchRequest) -> dict[str, Any]:
-        """Poll node /report endpoints, schedule task, execute via /run-task, and log feedback."""
+        """Poll node /report, schedule task, log inspector ground truth, run task, and log feedback."""
         orch: OrchestratorState = app.state.orch
         t0_ms = now_ms()
+        orch.node_urls.update({k: v.rstrip("/") for k, v in req.node_urls.items()})
         async with httpx.AsyncClient(timeout=10.0) as client:
+            # 1. Poll ONLY claimed /report endpoints before scheduling
             for node_id, base_url in req.node_urls.items():
                 resp = await client.get(f"{base_url.rstrip('/')}/report")
                 resp.raise_for_status()
@@ -238,6 +421,7 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
                 if report.node_id != node_id:
                     report = report.model_copy(update={"node_id": node_id})
                 orch.ingest_report(report)
+            # 2. Schedule strictly from claimed reports & reliability estimates
             try:
                 decision = orch.schedule_task(
                     req.task,
@@ -247,6 +431,27 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+            # 3. Poll /inspect AFTER placement decision for inspector-only ground truth
+            for node_id, base_url in req.node_urls.items():
+                try:
+                    insp_resp = await client.get(f"{base_url.rstrip('/')}/inspect")
+                    if insp_resp.status_code == 200:
+                        gt = insp_resp.json()
+                        claimed = orch.latest_reports.get(node_id)
+                        orch.logger.log_ground_truth_observed(
+                            node_id=node_id,
+                            real_cpu_pct=float(gt["real_cpu_pct"]),
+                            real_ram_pct=float(gt["real_ram_pct"]),
+                            real_bandwidth_mbps=float(gt["real_bandwidth_mbps"]),
+                            real_latency_ms=float(gt["real_latency_ms"]),
+                            claimed_cpu_pct=claimed.resources.cpu_pct if claimed else None,
+                            claimed_ram_pct=claimed.resources.ram_pct if claimed else None,
+                            claimed_latency_ms=claimed.resources.latency_ms if claimed else None,
+                            active_faults=gt.get("active_faults", []),
+                        )
+                except httpx.HTTPError:
+                    pass
+            # 4. Execute task on selected node
             target_url = req.node_urls[decision.selected_node].rstrip("/")
             start_ms = now_ms()
             exec_resp = await client.post(
@@ -257,7 +462,11 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
             finish_ms = now_ms()
             exec_result = ExecutionResult.model_validate(exec_resp.json())
             trust_map = orch.ingest_result(
-                exec_result, start_ms=start_ms, finish_ms=finish_ms
+                exec_result,
+                start_ms=start_ms,
+                finish_ms=finish_ms,
+                image_path=req.task.image_path,
+                true_label=req.task.true_label,
             )
         return {
             "decision": decision.model_dump(by_alias=True),

@@ -46,6 +46,7 @@ class Task(BaseContract):
     requirements: TaskRequirements
     weights: TaskWeights
     image_path: str | None = None
+    true_label: str | None = None
 
 
 # 3. Reliability Estimate (Owner: Member 2 -> Consumed by: Member 3)

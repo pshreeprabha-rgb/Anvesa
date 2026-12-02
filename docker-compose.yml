@@ -10,6 +10,7 @@
       ARRRO_POLICY: ${ARRRO_POLICY:-arrro}
     volumes:
       - ./results:/app/results
+      - ./data/photos:/app/data/photos:ro
     depends_on:
       - node-a
       - node-b

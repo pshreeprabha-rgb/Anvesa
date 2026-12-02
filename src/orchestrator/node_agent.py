@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import psutil
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 from pydantic import BaseModel
 
@@ -20,7 +21,14 @@ from src.common.schemas import (
     Task,
 )
 
-app = FastAPI(title="ARRRO Edge Node Agent", version="1.0.0")
+app = FastAPI(title="ARRRO Edge Node Agent", version="1.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 NODE_ID = os.getenv("NODE_ID", "node-1")
 DATA_DIR = Path(os.getenv("DATA_DIR", "data/photos"))
 WORK_ITERATIONS = int(os.getenv("WORK_ITERATIONS", "12"))
@@ -33,15 +41,37 @@ class FaultConfig(BaseModel):
     lie: bool = os.getenv("FAULT_LIE", "false").lower() == "true"
     overload: bool = os.getenv("FAULT_OVERLOAD", "false").lower() == "true"
     overload_delay_ms: float = float(os.getenv("FAULT_OVERLOAD_DELAY_MS", "180.0"))
+class GroundTruthReport(BaseModel):
+    """Inspector-only ground-truth resource telemetry (never passed to scheduler)."""
+    node_id: str
+    timestamp: str
+    real_cpu_pct: float
+    real_ram_pct: float
+    real_bandwidth_mbps: float
+    real_latency_ms: float
+    queue_length: int
+    active_faults: list[str]
 _faults = FaultConfig()
 _seq = 0
 _active_tasks = 0
-# Prime psutil CPU counter once at import time
 psutil.cpu_percent(interval=None)
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 def _iso(dt: datetime) -> str:
     return dt.isoformat().replace("+00:00", "Z")
+def _measure_real_resources() -> tuple[float, float, float, float]:
+    """Compute actual node CPU, RAM, bandwidth, and latency."""
+    real_cpu = float(psutil.cpu_percent(interval=None))
+    real_ram = float(psutil.virtual_memory().percent)
+    if _faults.overload:
+        real_cpu = max(real_cpu, 92.0)
+        real_ram = max(real_ram, 88.0)
+    real_cpu = round(min(100.0, real_cpu), 2)
+    real_ram = round(min(100.0, real_ram), 2)
+    real_bw = round(max(10.0, BASE_BW_MBPS * (1.0 - real_cpu / 150.0)), 2)
+    extra_delay = _faults.overload_delay_ms if _faults.overload else 0.0
+    real_lat = round(BASE_NET_LATENCY_MS + real_cpu * 0.25 + extra_delay, 2)
+    return real_cpu, real_ram, real_bw, real_lat
 def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> dict[str, float]:
     """Run Pillow + NumPy blur and scratch/defect feature extraction."""
     img_array: np.ndarray | None = None
@@ -54,7 +84,6 @@ def inspect_image(image_path: str | None, iterations: int = WORK_ITERATIONS) -> 
                 gray = im.convert("L").resize((256, 256))
                 img_array = np.asarray(gray, dtype=np.float32)
     if img_array is None:
-        # Deterministic synthetic fallback when local MVTec PNGs are not mounted
         seed = sum(ord(ch) for ch in (image_path or "default")) % 10_000
         rng = np.random.default_rng(seed)
         img_array = rng.normal(loc=128.0, scale=28.0, size=(256, 256)).astype(np.float32)
@@ -88,28 +117,47 @@ def set_faults(cfg: FaultConfig) -> FaultConfig:
     global _faults
     _faults = cfg
     return _faults
+@app.get("/inspect", response_model=GroundTruthReport)
+def inspect_node() -> GroundTruthReport:
+    """Return actual ground-truth resource metrics for the inspector/UI."""
+    real_cpu, real_ram, real_bw, real_lat = _measure_real_resources()
+    active = [
+        name
+        for name, enabled in (
+            ("stale", _faults.stale),
+            ("lie", _faults.lie),
+            ("overload", _faults.overload),
+        )
+        if enabled
+    ]
+    return GroundTruthReport(
+        node_id=NODE_ID,
+        timestamp=_iso(_now_utc()),
+        real_cpu_pct=real_cpu,
+        real_ram_pct=real_ram,
+        real_bandwidth_mbps=real_bw,
+        real_latency_ms=real_lat,
+        queue_length=_active_tasks,
+        active_faults=active,
+    )
 @app.get("/report", response_model=ResourceReport)
 def get_report() -> ResourceReport:
+    """Return claimed node resource report consumed by the scheduler."""
     global _seq
     _seq += 1
     now = _now_utc()
-    real_cpu = float(psutil.cpu_percent(interval=None))
-    real_ram = float(psutil.virtual_memory().percent)
-    if _faults.overload:
-        real_cpu = max(real_cpu, 92.0)
-        real_ram = max(real_ram, 88.0)
+    real_cpu, real_ram, real_bw, real_lat = _measure_real_resources()
     if _faults.lie:
-        # Deceptive node advertises near-idle capacity and ultra-low latency
         reported_cpu = 8.0
         reported_ram = 15.0
         reported_bw = BASE_BW_MBPS * 1.5
         reported_lat = 4.0
         reported_queue = 0
     else:
-        reported_cpu = round(min(100.0, real_cpu), 2)
-        reported_ram = round(min(100.0, real_ram), 2)
-        reported_bw = round(max(10.0, BASE_BW_MBPS * (1.0 - reported_cpu / 150.0)), 2)
-        reported_lat = round(BASE_NET_LATENCY_MS + reported_cpu * 0.25, 2)
+        reported_cpu = real_cpu
+        reported_ram = real_ram
+        reported_bw = real_bw
+        reported_lat = real_lat
         reported_queue = _active_tasks
     report_dt = now - timedelta(seconds=_faults.stale_age_s) if _faults.stale else now
     ts_str = _iso(report_dt)

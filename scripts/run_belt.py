@@ -99,6 +99,7 @@ def run_belt(
                     "requirements": item["requirements"],
                     "weights": item["weights"],
                     "image_path": item["image_path"],
+                    "true_label": item.get("label", "good"),
                 },
                 "node_urls": node_urls,
                 "lambda_param": lambda_param,
