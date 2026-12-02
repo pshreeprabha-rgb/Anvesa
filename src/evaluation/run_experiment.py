@@ -205,10 +205,20 @@ def run_policy(
             if verbose:
                 print(f"  {task.task_id} {task.task_type:<17} -> no feasible node")
             continue
+        run_context = {
+            "policy": policy,
+            "seed": seed,
+            "unreliability_level": unreliability,
+            "fault_scenario": fault_scenario,
+        }
         if event_logger is not None:
-            event_logger.log_placement_decided(decision, ts_ms=step_ms + 30)
+            event_logger.log_placement_decided(
+                decision, run_context=run_context, ts_ms=step_ms + 30
+            )
         elif events_log_path is not None:
-            log_placement_decision(decision, events_log_path, task=task)
+            log_placement_decision(
+                decision, events_log_path, task=task, run_context=run_context
+            )
         node = by_id[decision.selected_node]
         report = report_by_id[decision.selected_node]
 

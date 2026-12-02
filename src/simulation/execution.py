@@ -79,6 +79,7 @@ class ExecutionSimulator:
         """Simulate task completion: load decays over time."""
         s = node["true_state"]
         factor = max(0.0, 1.0 - 0.2 * elapsed_seconds)
-        s["cpu_pct"] = max(5.0, s["cpu_pct"] * factor)
+        cpu_floor = float(node.get("faults", {}).get("cpu_floor", 5.0))
+        s["cpu_pct"] = max(cpu_floor, s["cpu_pct"] * factor)
         s["ram_pct"] = max(10.0, s["ram_pct"] * factor)
         s["queue_length"] = max(0, int(s["queue_length"] * factor))

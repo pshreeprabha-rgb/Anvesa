@@ -18,6 +18,7 @@ def format_placement_event(
     decision: PlacementDecision,
     task: Task | None = None,
     photo_id: str | None = None,
+    run_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Format a placement decision into the agreed canonical event log structure.
 
@@ -63,6 +64,8 @@ def format_placement_event(
         "reason_codes": decision.reason_codes,
         "candidates": candidates_breakdown,
     }
+    if run_context:
+        event_payload.update(run_context)
     return event_payload
 
 
@@ -71,6 +74,7 @@ def log_placement_decision(
     log_file_path: str | Path,
     task: Task | None = None,
     photo_id: str | None = None,
+    run_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Format and append a placement decision event to the run's events.jsonl.
 
@@ -79,11 +83,14 @@ def log_placement_decision(
         log_file_path: Path to the target events.jsonl file.
         task: Optional Task object.
         photo_id: Optional photo identifier.
+        run_context: Optional run identity metadata (policy, seed, level, scenario).
 
     Returns:
         The formatted event dictionary.
     """
-    event = format_placement_event(decision, task=task, photo_id=photo_id)
+    event = format_placement_event(
+        decision, task=task, photo_id=photo_id, run_context=run_context
+    )
     target = Path(log_file_path)
     target.parent.mkdir(parents=True, exist_ok=True)
 

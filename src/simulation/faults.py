@@ -39,7 +39,7 @@ FAULT_SCENARIOS: dict[str, dict[str, Any]] = {
         "bandwidth_scale": 1.0,
     },
     "unreliable_degraded": {
-        "description": "Degraded nodes with elevated utilization, reduced bandwidth, +40 ms latency, and 25% failure rate.",
+        "description": "Degraded nodes with persistently elevated baseline CPU (+25% floor), reduced bandwidth, +40 ms latency, and 25% failure rate.",
         "affected_fraction": 0.4,
         "extra_latency_ms": 40.0,
         "failure_prob": 0.25,
@@ -81,12 +81,14 @@ def apply_fault_scenario(
         if idx not in affected_indices:
             continue
         ts = node["true_state"]
-        ts["cpu_pct"] = min(95.0, ts["cpu_pct"] + float(profile["cpu_boost"]))
+        cpu_boost = float(profile["cpu_boost"])
+        ts["cpu_pct"] = min(95.0, ts["cpu_pct"] + cpu_boost)
         ts["bandwidth_mbps"] = max(5.0, ts["bandwidth_mbps"] * float(profile["bandwidth_scale"]))
         node["faults"] = {
             "scenario": scenario,
             "extra_latency_ms": float(profile["extra_latency_ms"]),
             "failure_prob": float(profile["failure_prob"]),
+            "cpu_floor": min(95.0, 5.0 + cpu_boost),
         }
 
     return nodes

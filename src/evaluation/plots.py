@@ -109,7 +109,9 @@ def generate_fault_scenario_plots(
             "latency_by_fault_scenario.png",
         ),
     ]:
-        pivot = df.pivot(index="fault_scenario", columns="policy", values=metric)
+        pivot = df.pivot_table(
+            index="fault_scenario", columns="policy", values=metric, aggfunc="mean"
+        )
         ax = pivot.plot(kind="bar", figsize=(10, 5), width=0.8)
         ax.set_title(title)
         ax.set_xlabel("Fault Scenario")
