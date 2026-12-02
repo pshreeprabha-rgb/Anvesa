@@ -7,14 +7,18 @@ simulation:
   node_count: 10
   task_count: 100
   unreliability_level: 0.0
+  fault_scenario: "normal"
 
 sweep:
   unreliability_levels: [0.0, 0.1, 0.2, 0.3, 0.4]
   seeds: [1, 2, 3, 4, 5]
-  policies: [arrro, no_feedback, no_risk, greedy]
+  policies: [arrro, greedy, no_feedback, no_risk, node_level_trust, online_ml]
 
 scheduler:
   lambda_param: 2.0
+  normalize_cost: true
+  risk_limit: 1.0
 
 output:
   results_dir: "results/sweep"
+  log_events: true
