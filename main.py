@@ -1,11 +1,12 @@
+import csv
+import random
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import csv
-import random
-
 import matplotlib.pyplot as plt
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from Simulation.node import Node
 from Simulation.resource_report import ResourceReport
 from Simulation.scheduler import find_node_from_reports
