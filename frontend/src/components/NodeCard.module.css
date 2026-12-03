@@ -1,0 +1,145 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-instrument),
+    background-color var(--dur-fast) var(--ease-instrument);
+  min-width: 0;
+}
+
+.card:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.cardSelected {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.cardFault {
+  border-color: var(--color-fault);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.idBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nodeName {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.subMeta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-2);
+}
+
+.gaugeGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gaugeRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gaugeHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.gaugeTrack {
+  position: relative;
+  height: 8px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 1px;
+}
+
+.gaugeClaimed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: var(--color-info);
+  transition: width var(--dur-fast) var(--ease-instrument);
+}
+
+.gaugeActualMarker {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 12px;
+  background: var(--color-warning);
+  transform: translateX(-1.5px);
+}
+
+.gaugeActualMarkerFault {
+  background: var(--color-fault);
+}
+
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.statCell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.statLabel {
+  font-size: 10px;
+  color: var(--color-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.statVal {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.faultStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+

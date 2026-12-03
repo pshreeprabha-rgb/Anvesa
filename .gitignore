@@ -47,3 +47,4 @@ data/photos/defective/
 data/photos/masks/
 data/photos/defect/
 data/photos/*.png
+!frontend/public/sample-photos/**

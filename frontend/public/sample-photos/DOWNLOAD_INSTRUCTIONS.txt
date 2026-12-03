@@ -1,0 +1,8 @@
+MVTec AD Bottle Test Dataset
+============================
+Download the 40 real MVTec AD 'bottle' test images (20 good, 20 defect) and calibrate
+data/photos/calibration.json by running:
+
+    python scripts/prepare_mvtec.py
+
+Images are stored under data/photos/good/ and data/photos/defect/ (git-ignored).

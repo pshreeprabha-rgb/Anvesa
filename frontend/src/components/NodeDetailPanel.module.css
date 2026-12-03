@@ -1,0 +1,108 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.section:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.sectionLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.resourceGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.resRow {
+  display: grid;
+  grid-template-columns: 82px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.resBarTrack {
+  height: 6px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+}
+
+.resBarFill {
+  height: 100%;
+  background: var(--color-accent);
+}
+
+.faultControls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.faultRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-background);
+}
+
+.faultMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.faultTitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.faultDesc {
+  font-size: 11px;
+  color: var(--color-text-2);
+}
+
+.paramInput {
+  width: 68px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-panel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-text);
+}
+
+.notice {
+  padding: 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--color-text-2);
+}
+
