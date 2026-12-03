@@ -332,3 +332,40 @@ export interface NodeStatusRow {
   sequence: number | null;
 }
 
+export interface ComparisonPolicySummary {
+  policy: string;
+  total_tasks: number;
+  passed_tasks: number;
+  failed_tasks: number;
+  completion_rate_pct: number;
+  avg_latency_ms: number;
+  node_selections: Record<string, number>;
+  events_path?: string;
+}
+
+export interface SavedComparison {
+  comparison_id: string;
+  execution_mode?: string;
+  seed: number;
+  count: number;
+  interval_s: number;
+  lambda_param: number;
+  fault_schedule: FaultScheduleItem[];
+  policies: Record<string, ComparisonPolicySummary>;
+}
+
+export interface StatsVerdictResponse {
+  available: boolean;
+  within_noise: boolean | null;
+  metric: string;
+  n_seeds: number;
+  arrro_mean: number | null;
+  greedy_mean: number | null;
+  mean_diff: number | null;
+  std_diff: number | null;
+  ci_95_low: number | null;
+  ci_95_high: number | null;
+  verdict_text: string;
+  summary_path?: string;
+}
+

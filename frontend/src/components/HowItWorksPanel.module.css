@@ -1,0 +1,53 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.stepTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.svgWrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-background);
+  padding: var(--space-2);
+}
+
+.svg {
+  width: 100%;
+  max-height: 360px;
+  display: block;
+}
+
+.captionBox {
+  padding: 10px 12px;
+  border-left: 2px solid var(--color-accent);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.captionTitle {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.captionText {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}

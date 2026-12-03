@@ -4,6 +4,8 @@ import type {
   ExperimentStatusResponse,
   NodeFaultSwitchPayload,
   NodeStatusRow,
+  SavedComparison,
+  StatsVerdictResponse,
 } from '../types/arrro';
 
 export const DEFAULT_API_BASE =
@@ -143,15 +145,29 @@ export const arrroApi = {
 
   listComparisons(baseUrl: string) {
     return requestJson<{
-      comparisons: Array<{
-        comparison_id: string;
-        seed: number;
-        count: number;
-        interval_s: number;
-        lambda_param: number;
-        policies: Record<string, unknown>;
-      }>;
+      comparisons: SavedComparison[];
     }>(baseUrl, '/comparisons');
+  },
+
+  getComparison(baseUrl: string, comparisonId: string) {
+    return requestJson<SavedComparison>(
+      baseUrl,
+      `/comparisons/${encodeURIComponent(comparisonId)}`,
+    );
+  },
+
+  runComparison(baseUrl: string, payload: ExperimentStartPayload) {
+    return requestJson<SavedComparison>(baseUrl, '/experiment/compare', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getStatsVerdict(baseUrl: string, metric = 'completion_rate') {
+    return requestJson<StatsVerdictResponse>(
+      baseUrl,
+      `/stats/verdict?metric=${encodeURIComponent(metric)}`,
+    );
   },
 
   getComparisonEvents(baseUrl: string, comparisonId: string, policy: string) {

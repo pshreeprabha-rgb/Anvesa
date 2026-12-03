@@ -19,6 +19,8 @@ import type {
   FaultScheduleItem,
   FaultType,
   PolicyId,
+  SavedComparison,
+  StatsVerdictResponse,
   ViewRole,
 } from '../types/arrro';
 
@@ -30,14 +32,6 @@ export interface ExperimentConfig {
   seed: number;
   nodePreset: 'docker' | 'local';
   useDemoFaultSchedule: boolean;
-}
-
-export interface ComparisonSummaryItem {
-  comparison_id: string;
-  seed: number;
-  count: number;
-  interval_s: number;
-  lambda_param: number;
 }
 
 const DEFAULT_DEMO_FAULT_SCHEDULE: FaultScheduleItem[] = [
@@ -99,7 +93,14 @@ export function useArrroController() {
     'SAMPLE RUN (DEVELOPMENT DATA) · results/comparisons/cmp-1796241924494',
   );
   const [replayUsesSampleAssets, setReplayUsesSampleAssets] = useState<boolean>(true);
-  const [savedComparisons, setSavedComparisons] = useState<ComparisonSummaryItem[]>([]);
+  const [savedComparisons, setSavedComparisons] = useState<SavedComparison[]>([]);
+
+  // Phase 7: Comparison & Verdict state
+  const [activeComparison, setActiveComparison] = useState<SavedComparison | null>(null);
+  const [compGreedyEvents, setCompGreedyEvents] = useState<ArrroEvent[]>([]);
+  const [compArrroEvents, setCompArrroEvents] = useState<ArrroEvent[]>([]);
+  const [runningComparison, setRunningComparison] = useState<boolean>(false);
+  const [verdict, setVerdict] = useState<StatsVerdictResponse | null>(null);
 
   const [config, setConfig] = useState<ExperimentConfig>({
     policy: 'arrro',
@@ -298,22 +299,119 @@ export function useArrroController() {
     return () => window.clearInterval(tick);
   }, [mode, experimentStatus?.status]);
 
-  // Fetch saved comparisons list when entering replay mode
+  // Fetch saved comparisons & /stats/verdict (in Sample mode, load bundled sample comparison; never fabricate verdict)
   useEffect(() => {
-    if (mode !== 'replay') return;
     let cancelled = false;
+    if (mode === 'sample') {
+      setVerdict(null);
+      Promise.all([
+        fetch('/sample-data/comparison.json').then((r) => (r.ok ? r.json() : null)),
+        fetch('/sample-data/greedy-events.jsonl').then((r) => (r.ok ? r.text() : '')),
+        fetch('/sample-data/arrro-events.jsonl').then((r) => (r.ok ? r.text() : '')),
+      ])
+        .then(([cmp, gText, aText]) => {
+          if (cancelled) return;
+          setActiveComparison(cmp as SavedComparison | null);
+          const parseLines = (t: string): ArrroEvent[] =>
+            t
+              .split(/\r?\n/)
+              .filter((l) => l.trim().length > 0)
+              .map((l) => JSON.parse(l) as ArrroEvent);
+          setCompGreedyEvents(gText ? parseLines(gText) : []);
+          setCompArrroEvents(aText ? parseLines(aText) : []);
+        })
+        .catch(() => {
+          if (!cancelled) setActiveComparison(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Live or Replay: query backend /comparisons and /stats/verdict
     arrroApi
-      .listComparisons(apiBaseUrl)
-      .then((res) => {
-        if (!cancelled) setSavedComparisons(res.comparisons ?? []);
+      .getStatsVerdict(apiBaseUrl, 'completion_rate')
+      .then((v) => {
+        if (!cancelled) setVerdict(v);
       })
       .catch(() => {
-        if (!cancelled) setSavedComparisons([]);
+        if (!cancelled) setVerdict(null);
       });
+
+    arrroApi
+      .listComparisons(apiBaseUrl)
+      .then(async (res) => {
+        if (cancelled) return;
+        const list = res.comparisons ?? [];
+        setSavedComparisons(list);
+        if (list.length === 0) {
+          setActiveComparison(null);
+          setCompGreedyEvents([]);
+          setCompArrroEvents([]);
+          return;
+        }
+        const latest = list[0];
+        setActiveComparison(latest);
+        try {
+          const [gRes, aRes] = await Promise.all([
+            arrroApi.getComparisonEvents(apiBaseUrl, latest.comparison_id, 'greedy'),
+            arrroApi.getComparisonEvents(apiBaseUrl, latest.comparison_id, 'arrro'),
+          ]);
+          if (!cancelled) {
+            setCompGreedyEvents(gRes.events ?? []);
+            setCompArrroEvents(aRes.events ?? []);
+          }
+        } catch {
+          // ignore if individual policy events missing
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSavedComparisons([]);
+          setActiveComparison(null);
+        }
+      });
+
     return () => {
       cancelled = true;
     };
   }, [mode, apiBaseUrl]);
+
+  const runComparison = useCallback(async () => {
+    setRunningComparison(true);
+    setActionError(null);
+    try {
+      const nodeUrls =
+        config.nodePreset === 'docker' ? DOCKER_NODE_URLS : LOCAL_NODE_URLS;
+      const summary = await arrroApi.runComparison(apiBaseUrl, {
+        policy: 'arrro',
+        lambda_param: config.lambda_param,
+        count: config.count,
+        interval_s: config.interval_s,
+        seed: config.seed,
+        node_urls: nodeUrls,
+        fault_schedule: config.useDemoFaultSchedule
+          ? DEFAULT_DEMO_FAULT_SCHEDULE
+          : [],
+        reset_before_start: true,
+      });
+      setActiveComparison(summary);
+      const [gRes, aRes, listRes] = await Promise.all([
+        arrroApi.getComparisonEvents(apiBaseUrl, summary.comparison_id, 'greedy'),
+        arrroApi.getComparisonEvents(apiBaseUrl, summary.comparison_id, 'arrro'),
+        arrroApi.listComparisons(apiBaseUrl),
+      ]);
+      setCompGreedyEvents(gRes.events ?? []);
+      setCompArrroEvents(aRes.events ?? []);
+      setSavedComparisons(listRes.comparisons ?? []);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Comparison run failed',
+      );
+    } finally {
+      setRunningComparison(false);
+    }
+  }, [apiBaseUrl, config]);
 
   // Load Replay from an array of events at target timestamp
   const loadReplayEvents = useCallback(
@@ -669,5 +767,12 @@ export function useArrroController() {
     stepReplayEvents,
     loadComparisonIntoReplay,
     loadSampleIntoReplay,
+    // Phase 7
+    activeComparison,
+    compGreedyEvents,
+    compArrroEvents,
+    runningComparison,
+    verdict,
+    runComparison,
   };
 }

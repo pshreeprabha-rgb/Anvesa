@@ -1,6 +1,5 @@
 import React from 'react';
 import type {
-  ComparisonSummaryItem,
   ConnectionHealth,
   ExperimentConfig,
 } from '../hooks/useArrroController';
@@ -8,6 +7,7 @@ import type {
   DataSourceMode,
   ExperimentStatusResponse,
   PolicyId,
+  SavedComparison,
   ViewRole,
 } from '../types/arrro';
 import { Button, StatusBadge } from './ui/Primitives';
@@ -43,7 +43,7 @@ interface TopControlBarProps {
   runtimeLabel: string;
   // Replay controls
   replaySourceLabel: string;
-  savedComparisons: ComparisonSummaryItem[];
+  savedComparisons: SavedComparison[];
   onLoadComparisonIntoReplay: (comparisonId: string, policy: PolicyId) => void;
   onLoadSampleIntoReplay: (policy: PolicyId) => void;
 }

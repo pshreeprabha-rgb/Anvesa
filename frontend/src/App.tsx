@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { ComparisonAndResultsPanel } from './components/ComparisonAndResultsPanel';
 import { ConveyorBelt } from './components/ConveyorBelt';
 import { DeadlineRings } from './components/DeadlineRings';
+import { HowItWorksPanel } from './components/HowItWorksPanel';
 import { LearningPanel } from './components/LearningPanel';
 import { NetworkTopology } from './components/NetworkTopology';
 import { NodeCard } from './components/NodeCard';
@@ -10,10 +12,12 @@ import { StoryBanner } from './components/StoryBanner';
 import { TimelineScrubber } from './components/TimelineScrubber';
 import { TopControlBar } from './components/TopControlBar';
 import { WhyThisNodePanel } from './components/WhyThisNodePanel';
-import { Panel, StatusBadge } from './components/ui/Primitives';
+import { Button, Panel, StatusBadge } from './components/ui/Primitives';
 import { useArrroController } from './hooks/useArrroController';
 import { NODE_IDS, projectStateForView } from './store/eventReducer';
 import styles from './App.module.css';
+
+type ScreenTab = 'instrument' | 'results' | 'how-it-works';
 
 function formatRuntime(
   startedAtMs: number | null,
@@ -26,6 +30,7 @@ function formatRuntime(
 
 export const App: React.FC = () => {
   const ctrl = useArrroController();
+  const [screenTab, setScreenTab] = useState<ScreenTab>('instrument');
   const [selectedNodeId, setSelectedNodeId] = useState<string>('node-c');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [storyEnabled, setStoryEnabled] = useState<boolean>(true);
@@ -96,222 +101,311 @@ export const App: React.FC = () => {
         onLoadSampleIntoReplay={ctrl.loadSampleIntoReplay}
       />
 
-      {/* 2. Six-stage strip and one-line story caption */}
-      <SixStageStrip stages={simState.stages} />
+      {/* Focused View Switcher */}
+      <nav className={styles.viewTabs} aria-label="Dashboard views">
+        <div className={styles.tabButtons}>
+          <Button
+            variant={screenTab === 'instrument' ? 'active' : 'default'}
+            onClick={() => setScreenTab('instrument')}
+          >
+            Live / Instrument
+          </Button>
+          <Button
+            variant={screenTab === 'results' ? 'active' : 'default'}
+            onClick={() => setScreenTab('results')}
+          >
+            Plain vs ARRRO &amp; Final Results
+          </Button>
+          <Button
+            variant={screenTab === 'how-it-works' ? 'active' : 'default'}
+            onClick={() => setScreenTab('how-it-works')}
+          >
+            How It Works
+          </Button>
+        </div>
+        <span className="mono" style={{ fontSize: 11, color: 'var(--color-text-2)' }}>
+          {ctrl.viewRole === 'scheduler'
+            ? 'SCHEDULER VIEW · ground truth & faults hidden'
+            : 'INSPECTOR VIEW · ground truth & fault actuators active'}
+        </span>
+      </nav>
 
-      <StoryBanner
-        captions={simState.captions}
-        enabled={storyEnabled}
-        onToggleEnabled={() => setStoryEnabled((v) => !v)}
-        viewRole={ctrl.viewRole}
-        onHighlight={(nid, tid) => {
-          if (nid) {
-            setSelectedNodeId(nid);
-            setHighlightedNodeId(nid);
-          }
-          if (tid) setSelectedTaskId(tid);
-        }}
-      />
-
-      {/* 3. Primary Visual Area: Belt (left), Topology (center), Node Detail (right) */}
-      <div className={styles.primaryGrid}>
+      {screenTab === 'results' ? (
         <Panel
-          index="01"
-          title="Conveyor Belt"
+          index="08"
+          title="Plain vs ARRRO Comparison, Statistical Verdict & Final Results"
           meta={
-            <StatusBadge tone="accent">
-              {`${simState.taskOrder.length} PARTS`}
+            <StatusBadge tone={ctrl.mode === 'sample' ? 'info' : 'accent'}>
+              {ctrl.mode === 'sample'
+                ? 'SAMPLE RUN (DEVELOPMENT DATA)'
+                : 'BACKEND COMPARISON'}
             </StatusBadge>
           }
         >
-          <ConveyorBelt
-            tasks={simState.tasks}
-            taskOrder={simState.taskOrder}
-            selectedTaskId={selectedTaskId ?? simState.activeTaskId}
-            onSelectTask={(tid) => setSelectedTaskId(tid)}
-            mode={ctrl.mode}
-            apiBaseUrl={ctrl.apiBaseUrl}
-            preferSampleAssets={ctrl.mode === 'replay' && ctrl.replayUsesSampleAssets}
+          <ComparisonAndResultsPanel
+            comparison={ctrl.activeComparison}
+            greedyEvents={ctrl.compGreedyEvents}
+            arrroEvents={ctrl.compArrroEvents}
+            verdict={ctrl.verdict}
+            isSampleData={ctrl.mode === 'sample'}
+            canRunComparison={ctrl.mode === 'live'}
+            runningComparison={ctrl.runningComparison}
+            onRunComparison={ctrl.runComparison}
+            compact={false}
           />
         </Panel>
-
+      ) : screenTab === 'how-it-works' ? (
         <Panel
-          index="02"
-          title="Scheduler Topology"
-          meta={
-            <span className="mono">
-              {simState.meta.policy
-                ? `${simState.meta.policy.toUpperCase()} · ${simState.eventCount} events`
-                : 'IDLE'}
-            </span>
-          }
+          index="09"
+          title="How ARRRO Works (Conceptual Pipeline)"
+          meta={<span className="mono">7-STEP INTERACTIVE DIAGRAM</span>}
         >
-          <NetworkTopology
-            policy={simState.meta.policy}
-            lambdaParam={simState.meta.lambdaParam}
-            nodes={simState.nodes}
-            inspectorTruth={simState.inspectorTruth}
-            inspectorFaults={simState.inspectorFaults}
-            viewRole={ctrl.viewRole}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={(nid) => {
-              setSelectedNodeId(nid);
-              setHighlightedNodeId(null);
-            }}
-            activeTask={activeTask}
-            highlightedNodeId={highlightedNodeId}
-          />
+          <HowItWorksPanel />
         </Panel>
+      ) : (
+        <>
+          {/* 2. Six-stage strip and one-line story caption */}
+          <SixStageStrip stages={simState.stages} />
 
-        <Panel
-          index="03"
-          title={`Node Detail · ${selectedNodeId.toUpperCase()}`}
-          className={styles.detailCol}
-          meta={
-            <StatusBadge tone={ctrl.viewRole === 'inspector' ? 'warning' : 'info'}>
-              {ctrl.viewRole === 'inspector' ? 'INSPECTOR' : 'SCHEDULER'}
-            </StatusBadge>
-          }
-        >
-          <NodeDetailPanel
-            node={selectedNode}
-            inspectorTruth={selectedInspectorTruth}
-            inspectorFaults={
-              ctrl.viewRole === 'inspector'
-                ? simState.inspectorFaults[selectedNodeId]
-                : undefined
-            }
+          <StoryBanner
+            captions={simState.captions}
+            enabled={storyEnabled}
+            onToggleEnabled={() => setStoryEnabled((v) => !v)}
             viewRole={ctrl.viewRole}
-            mode={ctrl.mode}
-            pendingFaults={ctrl.pendingFaults}
-            onToggleFault={ctrl.toggleNodeFault}
-            onSwitchToInspector={() => ctrl.setViewRole('inspector')}
-          />
-        </Panel>
-      </div>
-
-      {/* 4. Four Interactive Node Cards */}
-      <div className={styles.nodesRow}>
-        {NODE_IDS.map((nid) => (
-          <NodeCard
-            key={nid}
-            node={simState.nodes[nid]}
-            inspectorTruth={
-              ctrl.viewRole === 'inspector'
-                ? simState.inspectorTruth[nid]
-                : undefined
-            }
-            inspectorFaults={
-              ctrl.viewRole === 'inspector'
-                ? simState.inspectorFaults[nid]
-                : undefined
-            }
-            viewRole={ctrl.viewRole}
-            selected={selectedNodeId === nid}
-            onSelect={() => {
-              setSelectedNodeId(nid);
-              setHighlightedNodeId(null);
+            onHighlight={(nid, tid) => {
+              if (nid) {
+                setSelectedNodeId(nid);
+                setHighlightedNodeId(nid);
+              }
+              if (tid) setSelectedTaskId(tid);
             }}
           />
-        ))}
-      </div>
 
-      {/* 5. Phase 5: Why this node & Deadline rings */}
-      <div className={styles.secondaryGrid}>
-        <Panel
-          index="04"
-          title="Why This Node?"
-          meta={
-            decisionTask ? (
-              <span className="mono">{decisionTask.photoId}</span>
-            ) : (
-              <span className="mono">NO DECISION</span>
-            )
-          }
-        >
-          <WhyThisNodePanel
-            task={decisionTask}
-            policy={simState.meta.policy}
-          />
-        </Panel>
+          {/* 3. Primary Visual Area: Belt (left), Topology (center), Node Detail (right) */}
+          <div className={styles.primaryGrid}>
+            <Panel
+              index="01"
+              title="Conveyor Belt"
+              meta={
+                <StatusBadge tone="accent">
+                  {`${simState.taskOrder.length} PARTS`}
+                </StatusBadge>
+              }
+            >
+              <ConveyorBelt
+                tasks={simState.tasks}
+                taskOrder={simState.taskOrder}
+                selectedTaskId={selectedTaskId ?? simState.activeTaskId}
+                onSelectTask={(tid) => setSelectedTaskId(tid)}
+                mode={ctrl.mode}
+                apiBaseUrl={ctrl.apiBaseUrl}
+                preferSampleAssets={
+                  ctrl.mode === 'replay' && ctrl.replayUsesSampleAssets
+                }
+              />
+            </Panel>
 
-        <Panel
-          index="05"
-          title="Deadline Rings"
-          meta={
-            <span className="mono">
-              {ctrl.mode === 'replay' ? 'REPLAY CLOCK' : 'EXPERIMENT CLOCK'}
-            </span>
-          }
-        >
-          <DeadlineRings
-            tasks={simState.tasks}
-            taskOrder={simState.taskOrder}
-            clockMs={ctrl.activeClockMs}
-            selectedTaskId={selectedTaskId ?? simState.activeTaskId}
-            onSelectTask={(tid) => setSelectedTaskId(tid)}
-          />
-        </Panel>
-      </div>
+            <Panel
+              index="02"
+              title="Scheduler Topology"
+              meta={
+                <span className="mono">
+                  {simState.meta.policy
+                    ? `${simState.meta.policy.toUpperCase()} · ${simState.eventCount} events`
+                    : 'IDLE'}
+                </span>
+              }
+            >
+              <NetworkTopology
+                policy={simState.meta.policy}
+                lambdaParam={simState.meta.lambdaParam}
+                nodes={simState.nodes}
+                inspectorTruth={simState.inspectorTruth}
+                inspectorFaults={simState.inspectorFaults}
+                viewRole={ctrl.viewRole}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={(nid) => {
+                  setSelectedNodeId(nid);
+                  setHighlightedNodeId(null);
+                }}
+                activeTask={activeTask}
+                highlightedNodeId={highlightedNodeId}
+              />
+            </Panel>
 
-      {/* 6. Phase 5 & 6: Learning Panel + Event-Sourced Timeline Scrubber */}
-      <Panel
-        index="06"
-        title="Learning & Trust Adaptation"
-        meta={
-          <StatusBadge tone={ctrl.viewRole === 'inspector' ? 'warning' : 'info'}>
-            {ctrl.viewRole === 'inspector' ? 'CLAIMED VS ACTUAL' : 'SCHEDULER TRUST'}
-          </StatusBadge>
-        }
-      >
-        <LearningPanel
-          nodes={simState.nodes}
-          inspectorTruth={simState.inspectorTruth}
-          tasks={simState.tasks}
-          taskOrder={simState.taskOrder}
-          startedAtMs={simState.meta.startedAtMs}
-          viewRole={ctrl.viewRole}
-        />
-      </Panel>
+            <Panel
+              index="03"
+              title={`Node Detail · ${selectedNodeId.toUpperCase()}`}
+              className={styles.detailCol}
+              meta={
+                <StatusBadge
+                  tone={ctrl.viewRole === 'inspector' ? 'warning' : 'info'}
+                >
+                  {ctrl.viewRole === 'inspector' ? 'INSPECTOR' : 'SCHEDULER'}
+                </StatusBadge>
+              }
+            >
+              <NodeDetailPanel
+                node={selectedNode}
+                inspectorTruth={selectedInspectorTruth}
+                inspectorFaults={
+                  ctrl.viewRole === 'inspector'
+                    ? simState.inspectorFaults[selectedNodeId]
+                    : undefined
+                }
+                viewRole={ctrl.viewRole}
+                mode={ctrl.mode}
+                pendingFaults={ctrl.pendingFaults}
+                onToggleFault={ctrl.toggleNodeFault}
+                onSwitchToInspector={() => ctrl.setViewRole('inspector')}
+              />
+            </Panel>
+          </div>
 
-      <Panel
-        index="07"
-        title="Event Timeline & Replay Scrubber"
-        meta={
-          <StatusBadge tone={ctrl.mode === 'replay' ? 'accent' : 'neutral'}>
-            {ctrl.mode === 'replay' ? 'REPLAY ACTIVE' : 'EVENT LOG'}
-          </StatusBadge>
-        }
-      >
-        <TimelineScrubber
-          events={simState.timelineEvents}
-          minTsMs={ctrl.timelineBounds.minTsMs}
-          maxTsMs={ctrl.timelineBounds.maxTsMs}
-          cursorMs={
-            ctrl.mode === 'replay'
-              ? ctrl.replayCursorMs
-              : ctrl.timelineBounds.maxTsMs
-          }
-          isReplayMode={ctrl.mode === 'replay'}
-          isPlaying={ctrl.replayPlaying}
-          speed={ctrl.replaySpeed}
-          viewRole={ctrl.viewRole}
-          onTogglePlay={() => ctrl.setReplayPlaying((p) => !p)}
-          onSeekMs={ctrl.seekReplayMs}
-          onStepEvents={ctrl.stepReplayEvents}
-          onChangeSpeed={ctrl.setReplaySpeed}
-          onEnterReplayAt={ctrl.enterReplayAt}
-        />
-      </Panel>
+          {/* 4. Four Interactive Node Cards & Deadline Rings */}
+          <div className={styles.nodesRow}>
+            {NODE_IDS.map((nid) => (
+              <NodeCard
+                key={nid}
+                node={simState.nodes[nid]}
+                inspectorTruth={
+                  ctrl.viewRole === 'inspector'
+                    ? simState.inspectorTruth[nid]
+                    : undefined
+                }
+                inspectorFaults={
+                  ctrl.viewRole === 'inspector'
+                    ? simState.inspectorFaults[nid]
+                    : undefined
+                }
+                viewRole={ctrl.viewRole}
+                selected={selectedNodeId === nid}
+                onSelect={() => {
+                  setSelectedNodeId(nid);
+                  setHighlightedNodeId(null);
+                }}
+              />
+            ))}
+          </div>
 
-      <div className={styles.phaseBanner}>
-        <span className="mono">
-          PHASES 1–6 COMPLETE · Why this node · Deadline rings (replay/experiment clock) · Learning panel · Replay scrubber with full reconstruction
-        </span>
-        <span className="mono">
-          Queued for Phases 7–8: Plain vs ARRRO comparison · /stats/verdict · How it works diagram
-        </span>
-      </div>
+          <Panel
+            index="04"
+            title="Deadline Rings"
+            meta={
+              <span className="mono">
+                {ctrl.mode === 'replay' ? 'REPLAY CLOCK' : 'EXPERIMENT CLOCK'}
+              </span>
+            }
+          >
+            <DeadlineRings
+              tasks={simState.tasks}
+              taskOrder={simState.taskOrder}
+              clockMs={ctrl.activeClockMs}
+              selectedTaskId={selectedTaskId ?? simState.activeTaskId}
+              onSelectTask={(tid) => setSelectedTaskId(tid)}
+            />
+          </Panel>
+
+          {/* 5. Why this node, and Plain vs ARRRO summary */}
+          <div className={styles.secondaryGrid}>
+            <Panel
+              index="05"
+              title="Why This Node?"
+              meta={
+                decisionTask ? (
+                  <span className="mono">{decisionTask.photoId}</span>
+                ) : (
+                  <span className="mono">NO DECISION</span>
+                )
+              }
+            >
+              <WhyThisNodePanel
+                task={decisionTask}
+                policy={simState.meta.policy}
+              />
+            </Panel>
+
+            <Panel
+              index="06"
+              title="Plain vs ARRRO Summary"
+              meta={
+                <span className="mono">
+                  {ctrl.activeComparison
+                    ? ctrl.activeComparison.comparison_id
+                    : 'NO COMPARISON'}
+                </span>
+              }
+            >
+              <ComparisonAndResultsPanel
+                comparison={ctrl.activeComparison}
+                greedyEvents={ctrl.compGreedyEvents}
+                arrroEvents={ctrl.compArrroEvents}
+                verdict={ctrl.verdict}
+                isSampleData={ctrl.mode === 'sample'}
+                canRunComparison={ctrl.mode === 'live'}
+                runningComparison={ctrl.runningComparison}
+                onRunComparison={ctrl.runComparison}
+                compact={true}
+                onOpenFullView={() => setScreenTab('results')}
+              />
+            </Panel>
+          </div>
+
+          {/* 6. Learning trends and event timeline */}
+          <Panel
+            index="07"
+            title="Learning & Trust Adaptation"
+            meta={
+              <StatusBadge
+                tone={ctrl.viewRole === 'inspector' ? 'warning' : 'info'}
+              >
+                {ctrl.viewRole === 'inspector'
+                  ? 'CLAIMED VS ACTUAL'
+                  : 'SCHEDULER TRUST'}
+              </StatusBadge>
+            }
+          >
+            <LearningPanel
+              nodes={simState.nodes}
+              inspectorTruth={simState.inspectorTruth}
+              tasks={simState.tasks}
+              taskOrder={simState.taskOrder}
+              startedAtMs={simState.meta.startedAtMs}
+              viewRole={ctrl.viewRole}
+            />
+          </Panel>
+
+          <Panel
+            index="08"
+            title="Event Timeline & Replay Scrubber"
+            meta={
+              <StatusBadge tone={ctrl.mode === 'replay' ? 'accent' : 'neutral'}>
+                {ctrl.mode === 'replay' ? 'REPLAY ACTIVE' : 'EVENT LOG'}
+              </StatusBadge>
+            }
+          >
+            <TimelineScrubber
+              events={simState.timelineEvents}
+              minTsMs={ctrl.timelineBounds.minTsMs}
+              maxTsMs={ctrl.timelineBounds.maxTsMs}
+              cursorMs={
+                ctrl.mode === 'replay'
+                  ? ctrl.replayCursorMs
+                  : ctrl.timelineBounds.maxTsMs
+              }
+              isReplayMode={ctrl.mode === 'replay'}
+              isPlaying={ctrl.replayPlaying}
+              speed={ctrl.replaySpeed}
+              viewRole={ctrl.viewRole}
+              onTogglePlay={() => ctrl.setReplayPlaying((p) => !p)}
+              onSeekMs={ctrl.seekReplayMs}
+              onStepEvents={ctrl.stepReplayEvents}
+              onChangeSpeed={ctrl.setReplaySpeed}
+              onEnterReplayAt={ctrl.enterReplayAt}
+            />
+          </Panel>
+        </>
+      )}
     </div>
   );
 };
