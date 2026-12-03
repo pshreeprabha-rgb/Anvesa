@@ -452,3 +452,4 @@ export const ComparisonAndResultsPanel: React.FC<
     </div>
   );
 };
+

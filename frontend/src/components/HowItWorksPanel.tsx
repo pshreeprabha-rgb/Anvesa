@@ -409,3 +409,4 @@ export const HowItWorksPanel: React.FC = () => {
     </div>
   );
 };
+
