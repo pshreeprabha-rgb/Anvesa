@@ -49,7 +49,8 @@ function computeLatencyStats(events: ArrroEvent[]): {
   durationMs: number | null;
   gitSha: string | null;
 } {
-  const latencies: number[] = [];
+  const latencyByTask = new Map<string, number>();
+  const taskOrder: string[] = [];
   let gitSha: string | null = null;
   let minTs: number | null = null;
   let maxTs: number | null = null;
@@ -59,10 +60,29 @@ function computeLatencyStats(events: ArrroEvent[]): {
     if (maxTs === null || ev.ts_ms > maxTs) maxTs = ev.ts_ms;
     if (ev.event === 'run_meta' && ev.git_sha) {
       gitSha = ev.git_sha;
-    } else if (ev.event === 'feedback_applied') {
-      latencies.push(ev.actual_time_ms);
+    } else if (ev.event === 'execution_finished') {
+      const execMs = ev.finish_ms - ev.start_ms;
+      if (Number.isFinite(execMs) && execMs >= 0) {
+        if (!latencyByTask.has(ev.photo_id)) {
+          taskOrder.push(ev.photo_id);
+        }
+        latencyByTask.set(ev.photo_id, execMs);
+      }
+    } else if (
+      ev.event === 'feedback_applied' &&
+      typeof ev.actual_time_ms === 'number' &&
+      Number.isFinite(ev.actual_time_ms)
+    ) {
+      if (!latencyByTask.has(ev.photo_id)) {
+        taskOrder.push(ev.photo_id);
+      }
+      latencyByTask.set(ev.photo_id, ev.actual_time_ms);
     }
   }
+
+  const latencies = taskOrder
+    .map((id) => latencyByTask.get(id))
+    .filter((v): v is number => v !== undefined);
 
   if (latencies.length === 0) {
     return {
@@ -311,6 +331,7 @@ export const ComparisonAndResultsPanel: React.FC<
                         stroke="#C87960"
                         strokeWidth={1.8}
                         dot={false}
+                        connectNulls
                         isAnimationActive={false}
                       />
                       <Line
@@ -320,6 +341,7 @@ export const ComparisonAndResultsPanel: React.FC<
                         stroke="#B58A58"
                         strokeWidth={2}
                         dot={false}
+                        connectNulls
                         isAnimationActive={false}
                       />
                     </LineChart>

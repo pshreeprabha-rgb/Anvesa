@@ -120,7 +120,7 @@ export const HowItWorksPanel: React.FC = () => {
 
       <div className={styles.svgWrap}>
         <svg
-          viewBox="0 0 760 290"
+          viewBox="0 0 760 318"
           className={styles.svg}
           role="img"
           aria-label="ARRRO conceptual architecture diagram"
@@ -379,7 +379,7 @@ export const HowItWorksPanel: React.FC = () => {
 
           {/* Feedback Arrow: Nodes -> Trust Evaluation */}
           <path
-            d="M 646 258 L 646 274 L 339 274 L 339 232"
+            d="M 646 262 L 646 286 L 339 286 L 339 232"
             fill="none"
             stroke={stepIdx === 6 ? 'var(--color-healthy)' : 'var(--color-border)'}
             strokeWidth={stepIdx === 6 ? '2.2' : '1'}
@@ -387,7 +387,7 @@ export const HowItWorksPanel: React.FC = () => {
           />
           <text
             x="492"
-            y="268"
+            y="305"
             textAnchor="middle"
             fill={stepIdx === 6 ? 'var(--color-healthy)' : 'var(--color-text-2)'}
             fontSize="10"

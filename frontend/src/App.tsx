@@ -22,8 +22,9 @@ type ScreenTab = 'instrument' | 'results' | 'how-it-works';
 function formatRuntime(
   startedAtMs: number | null,
   clockMs: number | null,
+  isIdle: boolean,
 ): string {
-  if (startedAtMs === null || clockMs === null) return 'elapsed 0.0s';
+  if (isIdle || startedAtMs === null || clockMs === null) return 'elapsed 0.0s';
   const sec = Math.max(0, (clockMs - startedAtMs) / 1000);
   return `elapsed ${sec.toFixed(1)}s`;
 }
@@ -94,6 +95,10 @@ export const App: React.FC = () => {
         runtimeLabel={formatRuntime(
           simState.meta.startedAtMs,
           ctrl.activeClockMs ?? simState.meta.latestTsMs,
+          (ctrl.mode === 'live' &&
+            (ctrl.experimentStatus?.status === 'idle' ||
+              ctrl.experimentStatus === null)) ||
+            (ctrl.mode !== 'replay' && simState.taskOrder.length === 0),
         )}
         replaySourceLabel={ctrl.replaySourceLabel}
         savedComparisons={ctrl.savedComparisons}

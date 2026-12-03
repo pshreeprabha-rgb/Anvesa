@@ -353,16 +353,20 @@ export function useArrroController() {
         const latest = list[0];
         setActiveComparison(latest);
         try {
-          const [gRes, aRes] = await Promise.all([
+          const [gRes, aRes] = await Promise.allSettled([
             arrroApi.getComparisonEvents(apiBaseUrl, latest.comparison_id, 'greedy'),
             arrroApi.getComparisonEvents(apiBaseUrl, latest.comparison_id, 'arrro'),
           ]);
           if (!cancelled) {
-            setCompGreedyEvents(gRes.events ?? []);
-            setCompArrroEvents(aRes.events ?? []);
+            setCompGreedyEvents(
+              gRes.status === 'fulfilled' ? (gRes.value.events ?? []) : [],
+            );
+            setCompArrroEvents(
+              aRes.status === 'fulfilled' ? (aRes.value.events ?? []) : [],
+            );
           }
         } catch {
-          // ignore if individual policy events missing
+          // ignore if comparison events unavailable
         }
       })
       .catch(() => {
