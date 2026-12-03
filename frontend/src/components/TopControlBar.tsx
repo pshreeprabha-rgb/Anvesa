@@ -3,6 +3,7 @@ import type {
   ConnectionHealth,
   ExperimentConfig,
 } from '../hooks/useArrroController';
+import type { TaskOutcomeCounts } from '../store/eventReducer';
 import type {
   DataSourceMode,
   ExperimentStatusResponse,
@@ -31,6 +32,7 @@ interface TopControlBarProps {
   sampleEventsCount: number;
   connectionHealth: ConnectionHealth;
   experimentStatus: ExperimentStatusResponse | null;
+  taskCounts: TaskOutcomeCounts;
   controlPending: boolean;
   actionError: string | null;
   sampleLoadError: string | null;
@@ -66,6 +68,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   sampleEventsCount,
   connectionHealth,
   experimentStatus,
+  taskCounts,
   controlPending,
   actionError,
   sampleLoadError,
@@ -350,7 +353,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                         : 'neutral'
                 }
               >
-                {`${expState.toUpperCase()} · ${experimentStatus.completed_tasks}/${experimentStatus.total_tasks} (MET ${experimentStatus.passed_tasks})`}
+                {`${expState.toUpperCase()} · ${taskCounts.completed}/${experimentStatus.total_tasks} (MET ${taskCounts.met} · MISS ${taskCounts.missed})`}
               </StatusBadge>
             )}
 

@@ -405,7 +405,9 @@ export function applyArrroEvent(
 
     case 'execution_finished': {
       const existingTask = tasks[ev.photo_id];
+      const alreadyCompleted = existingTask?.status === 'completed';
       const execMs = ev.finish_ms - ev.start_ms;
+      const deadlineMet = ev.success === true;
       if (existingTask) {
         tasks = {
           ...tasks,
@@ -415,7 +417,7 @@ export function applyArrroEvent(
             chosenNode: existingTask.chosenNode ?? ev.node_id,
             startMs: ev.start_ms,
             finishMs: ev.finish_ms,
-            deadlineMet: ev.success,
+            deadlineMet,
             defectivePred: ev.defective_pred ?? null,
             predictionCorrect: ev.prediction_correct ?? null,
             anomalyScore: ev.anomaly_score ?? null,
@@ -429,8 +431,10 @@ export function applyArrroEvent(
         [ev.node_id]: {
           ...prevNode,
           currentTaskId: prevNode.currentTaskId === ev.photo_id ? null : prevNode.currentTaskId,
-          tasksCompleted: prevNode.tasksCompleted + 1,
-          tasksDeadlineMet: prevNode.tasksDeadlineMet + (ev.success ? 1 : 0),
+          tasksCompleted: alreadyCompleted ? prevNode.tasksCompleted : prevNode.tasksCompleted + 1,
+          tasksDeadlineMet: alreadyCompleted
+            ? prevNode.tasksDeadlineMet
+            : prevNode.tasksDeadlineMet + (deadlineMet ? 1 : 0),
         },
       };
       const predLabel =
@@ -612,6 +616,39 @@ export function applyArrroEvent(
     eventCount: eventIndex,
     faultEventCount,
     timelineEvents: [...state.timelineEvents, ev],
+  };
+}
+
+export interface TaskOutcomeCounts {
+  total: number;
+  completed: number;
+  met: number;
+  missed: number;
+}
+
+/**
+ * Single source of truth for deadline-met counts across TopBar, Belt, NodeCards,
+ * DeadlineRings, and Comparison/Results:
+ * deadline met = execution_finished.success === true.
+ */
+export function computeTaskOutcomeCounts(
+  state: DerivedSimulationState,
+): TaskOutcomeCounts {
+  let completed = 0;
+  let met = 0;
+  for (const id of state.taskOrder) {
+    const t = state.tasks[id];
+    if (!t || t.status !== 'completed') continue;
+    completed += 1;
+    if (t.deadlineMet === true) {
+      met += 1;
+    }
+  }
+  return {
+    total: state.taskOrder.length,
+    completed,
+    met,
+    missed: completed - met,
   };
 }
 

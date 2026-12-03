@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  computeTaskOutcomeCounts,
   isInspectorOnlyEvent,
+  NODE_IDS,
   projectStateForView,
   reconstructStateAtTime,
   reduceEvents,
@@ -111,5 +113,49 @@ describe('Scheduler vs Inspector view isolation', () => {
       ),
       false,
     );
+  });
+
+  it('computes identical deadline-met counts (success === true) across top bar, belt, node cards, and deadline rings', () => {
+    const t0 = 1_796_240_000_000;
+    const mixedEvents: ArrroEvent[] = [
+      { ts_ms: t0, event: 'run_meta', policy: 'arrro', seed: 42, config: {}, git_sha: 'abc' },
+      // Task 1: success=true, verdict="pass"
+      { ts_ms: t0 + 10, event: 'part_released', photo_id: 'p1', arrival_ms: t0 + 10, deadline_ms: t0 + 110, duration_ms: 100 },
+      { ts_ms: t0 + 15, event: 'placement_decided', photo_id: 'p1', chosen_node: 'node-a', candidates: [{ node_id: 'node-a', objective: 1.1 }], performance_cost: 0.1, decision_risk: 0.5, objective: 1.1, lambda: 2, reason_codes: [] },
+      { ts_ms: t0 + 80, event: 'execution_finished', photo_id: 'p1', node_id: 'node-a', start_ms: t0 + 20, finish_ms: t0 + 80, success: true, verdict: 'pass', defective_pred: true },
+      // Task 2: success=false, verdict="fail"
+      { ts_ms: t0 + 100, event: 'part_released', photo_id: 'p2', arrival_ms: t0 + 100, deadline_ms: t0 + 195, duration_ms: 95 },
+      { ts_ms: t0 + 105, event: 'placement_decided', photo_id: 'p2', chosen_node: 'node-c', candidates: [{ node_id: 'node-c', objective: 1.2 }], performance_cost: 0.1, decision_risk: 0.55, objective: 1.2, lambda: 2, reason_codes: [] },
+      { ts_ms: t0 + 230, event: 'execution_finished', photo_id: 'p2', node_id: 'node-c', start_ms: t0 + 110, finish_ms: t0 + 230, success: false, verdict: 'fail', defective_pred: false },
+      // Task 3: success=true, even if verdict string differs, deadlineMet follows success === true
+      { ts_ms: t0 + 250, event: 'part_released', photo_id: 'p3', arrival_ms: t0 + 250, deadline_ms: t0 + 430, duration_ms: 180 },
+      { ts_ms: t0 + 255, event: 'placement_decided', photo_id: 'p3', chosen_node: 'node-d', candidates: [{ node_id: 'node-d', objective: 1.0 }], performance_cost: 0.1, decision_risk: 0.45, objective: 1.0, lambda: 2, reason_codes: [] },
+      { ts_ms: t0 + 340, event: 'execution_finished', photo_id: 'p3', node_id: 'node-d', start_ms: t0 + 260, finish_ms: t0 + 340, success: true, verdict: 'pass', defective_pred: false },
+      // Task 4: still in-flight (not completed yet)
+      { ts_ms: t0 + 400, event: 'part_released', photo_id: 'p4', arrival_ms: t0 + 400, deadline_ms: t0 + 580, duration_ms: 180 },
+    ];
+
+    const state = reduceEvents(mixedEvents);
+    const counts = computeTaskOutcomeCounts(state);
+
+    // Top bar & Comparison single source of truth
+    assert.equal(counts.total, 4);
+    assert.equal(counts.completed, 3);
+    assert.equal(counts.met, 2);
+    assert.equal(counts.missed, 1);
+    assert.equal(counts.met + counts.missed, counts.completed);
+
+    // Belt / Deadline rings task list
+    const tasks = state.taskOrder.map((id) => state.tasks[id]);
+    const beltCompleted = tasks.filter((t) => t.status === 'completed').length;
+    const beltMet = tasks.filter((t) => t.status === 'completed' && t.deadlineMet === true).length;
+    assert.equal(beltCompleted, counts.completed);
+    assert.equal(beltMet, counts.met);
+
+    // Node cards sum
+    const nodeCompletedSum = NODE_IDS.reduce((acc, id) => acc + state.nodes[id].tasksCompleted, 0);
+    const nodeMetSum = NODE_IDS.reduce((acc, id) => acc + state.nodes[id].tasksDeadlineMet, 0);
+    assert.equal(nodeCompletedSum, counts.completed);
+    assert.equal(nodeMetSum, counts.met);
   });
 });

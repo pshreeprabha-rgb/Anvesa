@@ -43,7 +43,10 @@ export const ConveyorBelt: React.FC<ConveyorBeltProps> = ({
   }, [orderedTasks.length]);
 
   const completedCount = orderedTasks.filter((t) => t.status === 'completed').length;
-  const metCount = orderedTasks.filter((t) => t.deadlineMet === true).length;
+  const metCount = orderedTasks.filter(
+    (t) => t.status === 'completed' && t.deadlineMet === true,
+  ).length;
+  const missedCount = completedCount - metCount;
   const defectCount = orderedTasks.filter((t) => t.defectivePred === true).length;
   const mismatchCount = orderedTasks.filter((t) => t.predictionCorrect === false).length;
 
@@ -184,6 +187,7 @@ export const ConveyorBelt: React.FC<ConveyorBeltProps> = ({
           <span>PARTS: {orderedTasks.length}</span>
           <span>DONE: {completedCount}</span>
           <span>DEADLINE MET: {completedCount > 0 ? `${metCount}/${completedCount}` : '—'}</span>
+          <span>MISSED: {completedCount > 0 ? missedCount : '—'}</span>
           <span>DEFECT PRED: {defectCount}</span>
           <span>PRED MISMATCH: {mismatchCount}</span>
         </div>

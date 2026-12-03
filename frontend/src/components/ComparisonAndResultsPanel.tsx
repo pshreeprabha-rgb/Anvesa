@@ -12,7 +12,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { NODE_IDS } from '../store/eventReducer';
+import {
+  computeTaskOutcomeCounts,
+  NODE_IDS,
+  reduceEvents,
+} from '../store/eventReducer';
 import type {
   ArrroEvent,
   ComparisonPolicySummary,
@@ -128,6 +132,15 @@ export const ComparisonAndResultsPanel: React.FC<
   const greedyStats = useMemo(() => computeLatencyStats(greedyEvents), [greedyEvents]);
   const arrroStats = useMemo(() => computeLatencyStats(arrroEvents), [arrroEvents]);
 
+  const greedyDerived = useMemo(
+    () => (greedyEvents.length > 0 ? computeTaskOutcomeCounts(reduceEvents(greedyEvents)) : null),
+    [greedyEvents],
+  );
+  const arrroDerived = useMemo(
+    () => (arrroEvents.length > 0 ? computeTaskOutcomeCounts(reduceEvents(arrroEvents)) : null),
+    [arrroEvents],
+  );
+
   const timeSeriesData = useMemo(() => {
     const len = Math.max(greedyStats.latencies.length, arrroStats.latencies.length);
     const rows: Array<{ task: number; greedy?: number; arrro?: number }> = [];
@@ -173,9 +186,10 @@ export const ComparisonAndResultsPanel: React.FC<
     title: string,
     summary: ComparisonPolicySummary | undefined,
     latStats: ReturnType<typeof computeLatencyStats>,
+    derivedCounts: ReturnType<typeof computeTaskOutcomeCounts> | null,
     isArrro: boolean,
   ) => {
-    if (!summary) {
+    if (!summary && !derivedCounts) {
       return (
         <div className={styles.zoneCard}>
           <div className={styles.zoneTitle}>{title}</div>
@@ -183,6 +197,17 @@ export const ComparisonAndResultsPanel: React.FC<
         </div>
       );
     }
+
+    const totalTasks = derivedCounts ? derivedCounts.total : (summary?.total_tasks ?? 0);
+    const completedTasks = derivedCounts
+      ? derivedCounts.completed
+      : ((summary?.passed_tasks ?? 0) + (summary?.failed_tasks ?? 0));
+    const metTasks = derivedCounts ? derivedCounts.met : (summary?.passed_tasks ?? 0);
+    const missedTasks = derivedCounts ? derivedCounts.missed : (summary?.failed_tasks ?? 0);
+    const metRatePct =
+      completedTasks > 0
+        ? (metTasks / completedTasks) * 100
+        : (summary?.completion_rate_pct ?? 0);
 
     return (
       <div className={`${styles.zoneCard} ${isArrro ? styles.zoneArrro : ''}`}>
@@ -195,16 +220,16 @@ export const ComparisonAndResultsPanel: React.FC<
 
         <div>
           <span className={styles.bigScore}>
-            {`${summary.completion_rate_pct.toFixed(1)}%`}
+            {`${metRatePct.toFixed(1)}%`}
           </span>
           <span className={styles.bigScoreLabel}>deadline-met rate</span>
         </div>
 
         <div className={styles.metricsGrid}>
-          <KeyValue label="Tasks" value={summary.total_tasks} />
+          <KeyValue label="Tasks (Done)" value={`${totalTasks} (${completedTasks})`} />
           <KeyValue
-            label="Completed / Misses"
-            value={`${summary.passed_tasks} / ${summary.failed_tasks}`}
+            label="Met / Missed"
+            value={`${metTasks} / ${missedTasks}`}
           />
           <KeyValue
             label="Median Latency"
@@ -227,7 +252,7 @@ export const ComparisonAndResultsPanel: React.FC<
         <div className={styles.distRow}>
           {NODE_IDS.map((nid) => (
             <span key={nid} className={styles.distPill}>
-              {`${nid}: ${summary.node_selections?.[nid] ?? 0}`}
+              {`${nid}: ${summary?.node_selections?.[nid] ?? 0}`}
             </span>
           ))}
         </div>
@@ -270,8 +295,8 @@ export const ComparisonAndResultsPanel: React.FC<
       </div>
 
       <div className={styles.zones}>
-        {renderZone('Plain Scheduler (greedy)', greedy, greedyStats, false)}
-        {renderZone('ARRRO Scheduler (arrro)', arrro, arrroStats, true)}
+        {renderZone('Plain Scheduler (greedy)', greedy, greedyStats, greedyDerived, false)}
+        {renderZone('ARRRO Scheduler (arrro)', arrro, arrroStats, arrroDerived, true)}
       </div>
 
       {!compact && (

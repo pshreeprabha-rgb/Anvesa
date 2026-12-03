@@ -14,7 +14,11 @@ import { TopControlBar } from './components/TopControlBar';
 import { WhyThisNodePanel } from './components/WhyThisNodePanel';
 import { Button, Panel, StatusBadge } from './components/ui/Primitives';
 import { useArrroController } from './hooks/useArrroController';
-import { NODE_IDS, projectStateForView } from './store/eventReducer';
+import {
+  computeTaskOutcomeCounts,
+  NODE_IDS,
+  projectStateForView,
+} from './store/eventReducer';
 import styles from './App.module.css';
 
 type ScreenTab = 'instrument' | 'results' | 'how-it-works';
@@ -41,6 +45,11 @@ export const App: React.FC = () => {
   const simState = useMemo(
     () => projectStateForView(ctrl.simState, ctrl.viewRole),
     [ctrl.simState, ctrl.viewRole],
+  );
+
+  const taskCounts = useMemo(
+    () => computeTaskOutcomeCounts(simState),
+    [simState],
   );
 
   const activeTask = useMemo(() => {
@@ -83,6 +92,7 @@ export const App: React.FC = () => {
         sampleEventsCount={ctrl.sampleEventsCount}
         connectionHealth={ctrl.connectionHealth}
         experimentStatus={ctrl.experimentStatus}
+        taskCounts={taskCounts}
         controlPending={ctrl.controlPending}
         actionError={ctrl.actionError}
         sampleLoadError={ctrl.sampleLoadError}
