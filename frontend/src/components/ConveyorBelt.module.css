@@ -1,0 +1,202 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+}
+
+.trackFrame {
+  position: relative;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-background);
+  padding: var(--space-3);
+  overflow: hidden;
+}
+
+.beltRail {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+  min-height: 186px;
+}
+
+/* Subtle calibrated belt ruler markings along bottom */
+.beltRuler {
+  height: 10px;
+  border-top: 1px solid var(--color-border);
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--color-border) 0px,
+    var(--color-border) 1px,
+    transparent 1px,
+    transparent 16px
+  );
+  opacity: 0.7;
+  margin-top: 2px;
+}
+
+.card {
+  position: relative;
+  flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-panel);
+  padding: 6px;
+  gap: 5px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-instrument),
+    background-color var(--dur-fast) var(--ease-instrument);
+}
+
+.card:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.cardSelected {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.cardLate {
+  border-color: var(--color-fault);
+}
+
+.thumbWrap {
+  position: relative;
+  width: 100%;
+  height: 76px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.thumbFallback {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-2);
+}
+
+.scanLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.taskId {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.nodeChip {
+  padding: 1px 5px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.nodeChipAssigned {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.outcomeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.verdictPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border);
+}
+
+.verdictPass {
+  border-color: var(--color-healthy);
+  background: var(--color-healthy-dim);
+  color: var(--color-text);
+}
+
+.verdictDefect {
+  border-color: var(--color-warning);
+  background: var(--color-warning-dim);
+  color: var(--color-text);
+}
+
+.mismatchTag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 1px 4px;
+  border: 1px solid var(--color-fault);
+  background: var(--color-fault-dim);
+  color: var(--color-text);
+  border-radius: var(--radius-xs);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-2);
+}
+
+.legendItems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+

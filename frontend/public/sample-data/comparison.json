@@ -1,0 +1,56 @@
+{
+  "comparison_id": "cmp-1796241924494",
+  "seed": 42,
+  "count": 20,
+  "interval_s": 0.2,
+  "lambda_param": 2.0,
+  "fault_schedule": [
+    {
+      "at_seq": 4,
+      "node_id": "node-c",
+      "stale": false,
+      "stale_age_s": 45.0,
+      "lie": true,
+      "overload": true,
+      "overload_delay_ms": 180.0
+    },
+    {
+      "at_seq": 16,
+      "node_id": "node-c",
+      "stale": false,
+      "stale_age_s": 45.0,
+      "lie": false,
+      "overload": false,
+      "overload_delay_ms": 180.0
+    }
+  ],
+  "policies": {
+    "greedy": {
+      "policy": "greedy",
+      "total_tasks": 20,
+      "passed_tasks": 5,
+      "failed_tasks": 15,
+      "completion_rate_pct": 25.0,
+      "avg_latency_ms": 247.28,
+      "node_selections": {
+        "node-c": 20
+      },
+      "events_path": "/app/results/comparisons/cmp-1796241924494/greedy/events.jsonl"
+    },
+    "arrro": {
+      "policy": "arrro",
+      "total_tasks": 20,
+      "passed_tasks": 14,
+      "failed_tasks": 6,
+      "completion_rate_pct": 70.0,
+      "avg_latency_ms": 103.16,
+      "node_selections": {
+        "node-c": 1,
+        "node-a": 1,
+        "node-d": 17,
+        "node-b": 1
+      },
+      "events_path": "/app/results/comparisons/cmp-1796241924494/arrro/events.jsonl"
+    }
+  }
+}

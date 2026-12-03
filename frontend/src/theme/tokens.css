@@ -1,0 +1,58 @@
+/* ARRRO Design System — Foundry Bronze Palette (Single Source of Truth) */
+:root {
+  /* Core Palette Tokens */
+  --color-background: #191A18;
+  --color-panel: #252622;
+  --color-surface: #292F31;
+  --color-border: #45443D;
+  --color-accent: #B58A58;
+  --color-healthy: #84977B;
+  --color-text: #EAE3D5;
+  --color-text-2: #A49F91;
+  --color-warning: #C87960;
+  --color-fault: #B85D50;
+  --color-info: #8298A5;
+
+  /* Derived Hairlines & Tinted Instrument Fills (referencing core tokens) */
+  --color-border-subtle: color-mix(in srgb, var(--color-border) 55%, transparent);
+  --color-border-strong: color-mix(in srgb, var(--color-text-2) 45%, var(--color-border));
+  --color-accent-dim: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  --color-healthy-dim: color-mix(in srgb, var(--color-healthy) 16%, transparent);
+  --color-warning-dim: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  --color-fault-dim: color-mix(in srgb, var(--color-fault) 18%, transparent);
+  --color-info-dim: color-mix(in srgb, var(--color-info) 16%, transparent);
+  --color-surface-elevated: color-mix(in srgb, var(--color-surface) 82%, var(--color-text) 6%);
+
+  /* Typography */
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Scale */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+
+  /* Spacing Grid (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Technical Radii (restrained, crisp corners) */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+
+  /* Motion */
+  --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-med: 240ms;
+}
+

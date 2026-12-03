@@ -1,0 +1,100 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sentence {
+  padding: 7px 10px;
+  border-left: 2px solid var(--color-accent);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-text-2);
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.headerRow,
+.candRow {
+  display: grid;
+  grid-template-columns: 76px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.headerRow {
+  color: var(--color-text-2);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.candRow {
+  padding: 5px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--color-background);
+}
+
+.candWinner {
+  border-color: var(--color-accent);
+  background: var(--color-accent-dim);
+}
+
+.nodeCell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.metricCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.metricVal {
+  font-size: 11px;
+  color: var(--color-text);
+}
+
+.barTrack {
+  height: 5px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.barFill {
+  height: 100%;
+  transition: width var(--dur-fast) var(--ease-instrument);
+}
+
+@media (max-width: 720px) {
+  .headerRow,
+  .candRow {
+    grid-template-columns: 64px repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    font-size: 10px;
+  }
+}
+
