@@ -418,3 +418,48 @@ def compute_paired_ci_verdict(
         "ci_95_high": round(ci_high, 2),
         "verdict_text": verdict,
     }
+
+def compute_tasks_csv_verdict(
+    tasks_df: pd.DataFrame,
+    scenario: str | None = None,
+    metric: str = "completion_rate",
+) -> dict[str, Any]:
+    """Aggregate per-task rows from results/faults/tasks.csv per (policy, seed) and compute 95% CI."""
+    if tasks_df.empty:
+        res = compute_paired_ci_verdict(pd.DataFrame(), metric=metric)
+        res["scenario"] = scenario
+        res["available_scenarios"] = []
+        return res
+    df = tasks_df.copy()
+    scen_col = next((c for c in ("fault_scenario", "scenario") if c in df.columns), None)
+    available_scenarios = (
+        sorted(df[scen_col].dropna().astype(str).unique().tolist()) if scen_col else []
+    )
+    selected_scenario = scenario
+    if scen_col:
+        if selected_scenario and selected_scenario in available_scenarios:
+            df = df[df[scen_col].astype(str) == selected_scenario]
+        elif available_scenarios:
+            selected_scenario = available_scenarios[0]
+            df = df[df[scen_col].astype(str) == selected_scenario]
+    if "success" in df.columns:
+        df["_task_ok"] = (
+            df["success"].astype(str).str.strip().str.lower().isin({"true", "1", "1.0", "yes"})
+        ).astype(float)
+    else:
+        done_col = next((c for c in ("completed", "deadline_met", "passed") if c in df.columns), None)
+        if done_col is not None:
+            df["_task_ok"] = pd.to_numeric(df[done_col], errors="coerce").fillna(0.0)
+        else:
+            df["_task_ok"] = 0.0
+    group_cols = [c for c in ("policy", "seed") if c in df.columns]
+    per_seed = (
+        df.groupby(group_cols, as_index=False)["_task_ok"]
+        .mean()
+        .rename(columns={"_task_ok": "completion_rate"})
+    )
+    per_seed["completion_rate"] = per_seed["completion_rate"] * 100.0
+    verdict = compute_paired_ci_verdict(per_seed, metric="completion_rate")
+    verdict["scenario"] = selected_scenario
+    verdict["available_scenarios"] = available_scenarios
+    return verdict

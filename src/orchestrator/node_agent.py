@@ -31,7 +31,7 @@ app.add_middleware(
 )
 NODE_ID = os.getenv("NODE_ID", "node-1")
 DATA_DIR = Path(os.getenv("DATA_DIR", "data/photos"))
-WORK_ITERATIONS = int(os.getenv("WORK_ITERATIONS", "12"))
+WORK_ITERATIONS = int(os.getenv("WORK_ITERATIONS", "4"))
 BASE_BW_MBPS = float(os.getenv("BASE_BW_MBPS", "150.0"))
 BASE_NET_LATENCY_MS = float(os.getenv("BASE_NET_LATENCY_MS", "8.0"))
 class FaultConfig(BaseModel):

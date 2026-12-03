@@ -107,6 +107,7 @@ class OrchestratorState:
         self.task_metadata[task.task_id] = {
             "image_path": task.image_path,
             "true_label": task.true_label,
+            "task": task,
         }
         self.logger.log_part_released(
             photo_id=task.task_id,
@@ -134,6 +135,14 @@ class OrchestratorState:
         )
         t1_ms = now_ms()
         self.logger.log_placement_decided(decision, ts_ms=t1_ms)
+        chosen_id = decision.selected_node
+        if chosen_id in self.latest_reports:
+            try:
+                self.task_metadata[task.task_id]["predicted_latency_ms"] = self.predictor.predict(
+                    chosen_id, self.latest_reports[chosen_id], task
+                )
+            except (ValueError, KeyError):
+                pass
         return decision
     def ingest_result(
         self,
@@ -149,9 +158,10 @@ class OrchestratorState:
             start_ms if start_ms is not None else max(0, end_ms - int(actual_lat))
         )
         self.tracker.process_execution_feedback(result)
+        meta = self.task_metadata.get(result.task_id, {})
         latest_rep_for_ml = self.latest_reports.get(result.node_id)
         if latest_rep_for_ml is not None and "latency_ms" in result.actual:
-            proxy_task = Task(
+            scheduled_task = meta.get("task") or Task(
                 task_id=result.task_id,
                 task_type="image_inspection",
                 arrival_time=result.started_at,
@@ -166,7 +176,7 @@ class OrchestratorState:
             self.predictor.update(
                 node_id=result.node_id,
                 report=latest_rep_for_ml,
-                task=proxy_task,
+                task=scheduled_task,
                 actual_latency_ms=float(result.actual["latency_ms"]),
             )
         self.node_trust_tracker.record_execution_outcome(
@@ -174,7 +184,6 @@ class OrchestratorState:
             success=result.success,
             actual_latency_ms=result.actual.get("latency_ms"),
         )
-        meta = self.task_metadata.get(result.task_id, {})
         resolved_image = image_path if image_path is not None else meta.get("image_path")
         resolved_label = true_label if true_label is not None else meta.get("true_label")
         self.logger.log_execution_finished(
@@ -195,7 +204,11 @@ class OrchestratorState:
             trust_map = {
                 k: round(v.reliability, 4) for k, v in refreshed.resources.items()
             }
-        pred_lat = result.predicted.get("latency_ms", actual_lat)
+        pred_lat = (
+            meta["predicted_latency_ms"]
+            if meta.get("predicted_latency_ms") is not None
+            else result.predicted.get("latency_ms", actual_lat)
+        )
         self.logger.log_feedback_applied(
             photo_id=result.task_id,
             node_id=result.node_id,
@@ -757,27 +770,29 @@ def create_app(state: OrchestratorState | None = None) -> FastAPI:
         return {"comparison_id": comparison_id, "policy": policy_name, "events": events}
     @app.get("/stats/verdict")
     def stats_verdict(
-        summary_path: str | None = Query(default=None, description="Path to summary.csv"),
+        tasks_path: str = Query(
+            default="results/faults/tasks.csv",
+            description="Path to per-task evaluation CSV (default: results/faults/tasks.csv).",
+        ),
+        scenario: str | None = Query(
+            default=None,
+            description="Optional fault_scenario filter (e.g. normal, node_c_lie).",
+        ),
         metric: str = Query(default="completion_rate"),
-        unreliability: float | None = Query(default=None),
     ) -> dict[str, Any]:
         import pandas as pd
 
-        from src.dashboard.stats import compute_paired_ci_verdict
-        candidates: list[Path] = []
-        if summary_path:
-            candidates.append(Path(summary_path))
-        else:
-            results_root = Path(os.getenv("ARRRO_RUN_DIR", "results/live")).parent
-            candidates.extend(sorted(results_root.rglob("summary.csv"), reverse=True))
-            candidates.extend(sorted(Path("data").rglob("summary.csv"), reverse=True))
-        for cand in candidates:
-            if cand.exists() and cand.is_file():
-                df = pd.read_csv(cand)
-                res = compute_paired_ci_verdict(df, metric=metric, unreliability=unreliability)
-                res["summary_path"] = str(cand)
-                return res
-        return compute_paired_ci_verdict(pd.DataFrame(), metric=metric, unreliability=unreliability)
+        from src.dashboard.stats import compute_tasks_csv_verdict
+        path = Path(tasks_path)
+        if not path.exists() or not path.is_file():
+            res = compute_tasks_csv_verdict(pd.DataFrame(), scenario=scenario, metric=metric)
+            res["tasks_path"] = str(path)
+            return res
+        df = pd.read_csv(path)
+        res = compute_tasks_csv_verdict(df, scenario=scenario, metric=metric)
+        res["tasks_path"] = str(path)
+        return res
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         orch: OrchestratorState = app.state.orch
